@@ -369,6 +369,19 @@ export function MessagesClient() {
       );
     };
 
+    const onMessageDeleted = (payload: { id: string; conversationId: string }) => {
+      setMessages((prev) => prev.filter((message) => message.id !== payload.id));
+      setConversations((prev) =>
+        prev.map((conversation) =>
+          conversation.id === payload.conversationId &&
+          conversation.lastMessage?.id === payload.id
+            ? { ...conversation, lastMessage: null }
+            : conversation,
+        ),
+      );
+      void loadConversations();
+    };
+
     const onRead = (payload: { conversationId: string; userId: string; readAt: string }) => {
       if (payload.userId === user?.id) return;
       if (payload.conversationId === activeId) {
@@ -411,6 +424,7 @@ export function MessagesClient() {
 
     socket.on('message:new', onNewMessage);
     socket.on('message:updated', onMessageUpdated);
+    socket.on('message:deleted', onMessageDeleted);
     socket.on('conversation:read', onRead);
     socket.on('typing:start', onTypingStart);
     socket.on('typing:stop', onTypingStop);
@@ -420,6 +434,7 @@ export function MessagesClient() {
     return () => {
       socket.off('message:new', onNewMessage);
       socket.off('message:updated', onMessageUpdated);
+      socket.off('message:deleted', onMessageDeleted);
       socket.off('conversation:read', onRead);
       socket.off('typing:start', onTypingStart);
       socket.off('typing:stop', onTypingStop);
@@ -610,8 +625,33 @@ export function MessagesClient() {
     const messageId = messageToDelete;
     if (!messageId) return;
     try {
-      const updated = await conversationsService.deleteMessage(messageId);
-      setMessages((prev) => prev.map((m) => (m.id === messageId ? updated : m)));
+      const socket = getSocket();
+      let deleted: Message;
+      if (socket.connected) {
+        const response = await emitWithAck<{ ok: boolean; message?: Message; error?: string }>(
+          'message:delete',
+          { messageId },
+        );
+        if (!response?.ok || !response.message) {
+          throw new Error(response?.error || 'Could not delete message');
+        }
+        deleted = response.message;
+      } else {
+        deleted = await conversationsService.deleteMessage(messageId);
+      }
+
+      // Deleted messages are removed from the thread; the server also excludes
+      // them from every future fetch and broadcasts the same removal to peers.
+      setMessages((prev) => prev.filter((message) => message.id !== deleted.id));
+      setConversations((prev) =>
+        prev.map((conversation) =>
+          conversation.id === deleted.conversationId &&
+          conversation.lastMessage?.id === deleted.id
+            ? { ...conversation, lastMessage: null }
+            : conversation,
+        ),
+      );
+      void loadConversations();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not delete message');
     } finally {
@@ -841,7 +881,7 @@ export function MessagesClient() {
                   <ActionMenu
                     label={`Options for ${person?.username ?? 'conversation'}`}
                     side="bottom"
-                    triggerClassName="absolute right-2 top-4 rounded-full p-1 text-subtle opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100"
+                    triggerClassName="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-1 text-subtle opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100"
                     items={[
                       {
                         label: 'Conversation details',
@@ -1512,7 +1552,7 @@ export function MessagesClient() {
         }
       >
         <p className="text-sm text-muted">
-          New messages from this person will start a fresh conversation.
+          This conversation and all its messages will be permanently deleted.
         </p>
       </Modal>
 

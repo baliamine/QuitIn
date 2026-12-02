@@ -15,7 +15,11 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ConversationsService } from './conversations.service';
 import { CallsService } from '../calls/calls.service';
 import { SendMessageDto } from './dto/conversation.dto';
-import { NOTIFICATION_NEW, notificationEvents } from '../notifications/notification-events';
+import {
+  NOTIFICATION_NEW,
+  NOTIFICATION_REMOVED,
+  notificationEvents,
+} from '../notifications/notification-events';
 
 function parseCookies(header?: string): Record<string, string> {
   if (!header) return {};
@@ -64,6 +68,14 @@ export class MessagesGateway implements OnGatewayConnection, OnGatewayDisconnect
     notificationEvents.on(NOTIFICATION_NEW, (payload: { userId: string; notification: unknown }) => {
       this.server?.to(`user:${payload.userId}`).emit('notification:new', payload.notification);
     });
+    notificationEvents.on(
+      NOTIFICATION_REMOVED,
+      (payload: { userId: string; ids: string[] }) => {
+        this.server?.to(`user:${payload.userId}`).emit('notification:removed', {
+          ids: payload.ids,
+        });
+      },
+    );
   }
 
   async handleConnection(client: AuthSocket) {
@@ -219,9 +231,20 @@ export class MessagesGateway implements OnGatewayConnection, OnGatewayDisconnect
     if (!client.userId || !body?.messageId) return { ok: false };
     try {
       const message = await this.conversations.deleteMessage(client.userId, body.messageId);
-      this.server
-        .to(`conversation:${message.conversationId}`)
-        .emit('message:updated', message);
+      const room = `conversation:${message.conversationId}`;
+      this.server.to(room).emit('message:deleted', {
+        id: message.id,
+        conversationId: message.conversationId,
+      });
+
+      // The preview/unread state can change when the latest message is removed.
+      const participants = await this.conversations.participantIds(message.conversationId);
+      participants.forEach((id) => {
+        this.server.to(`user:${id}`).emit('conversation:updated', {
+          conversationId: message.conversationId,
+          deletedMessageId: message.id,
+        });
+      });
       return { ok: true, message };
     } catch (err) {
       return { ok: false, error: (err as Error).message };

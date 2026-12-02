@@ -88,6 +88,7 @@ export function AssistantClient() {
 
   const bottomRef = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const streamAbort = useRef<AbortController | null>(null);
 
   const activeConversation = useMemo(
     () => conversations.find((c) => c.id === activeId) ?? null,
@@ -101,6 +102,7 @@ export function AssistantClient() {
   }, []);
 
   const openConversation = useCallback(async (id: string) => {
+    streamAbort.current?.abort();
     setActiveId(id);
     setSidebarOpen(false);
     setError(null);
@@ -137,11 +139,14 @@ export function AssistantClient() {
     return () => window.clearTimeout(handle);
   }, [searchQuery, loadConversations]);
 
+  useEffect(() => () => streamAbort.current?.abort(), []);
+
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, sending, regenerating]);
 
   async function newConversation() {
+    streamAbort.current?.abort();
     try {
       const conversation = await aiService.createConversation();
       setConversations((prev) => [conversation, ...prev]);
@@ -214,15 +219,32 @@ export function AssistantClient() {
       attachments,
     };
     const sentAttachments = attachments;
-    setMessages((prev) => [...prev, optimistic]);
+    const assistantId = `temp-assistant-${Date.now()}`;
+    const controller = new AbortController();
+    streamAbort.current = controller;
+
+    setMessages((prev) => [
+      ...prev,
+      optimistic,
+      { id: assistantId, role: 'assistant', content: '', createdAt: new Date().toISOString() },
+    ]);
     setText('');
     setAttachments([]);
     setSending(true);
     try {
-      await aiService.sendMessage(conversationId, {
-        content,
-        attachments: sentAttachments.length ? sentAttachments : undefined,
-      });
+      await aiService.sendMessageStream(
+        conversationId,
+        {
+          content,
+          attachments: sentAttachments.length ? sentAttachments : undefined,
+        },
+        (token) => {
+          setMessages((prev) =>
+            prev.map((m) => (m.id === assistantId ? { ...m, content: m.content + token } : m)),
+          );
+        },
+        controller.signal,
+      );
       await refresh(conversationId);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'The assistant could not respond.');
@@ -232,15 +254,37 @@ export function AssistantClient() {
       await refresh(conversationId);
     } finally {
       setSending(false);
+      if (streamAbort.current === controller) streamAbort.current = null;
     }
   }
 
   async function regenerate() {
     if (!activeId || regenerating) return;
+    const last = messages[messages.length - 1];
+    const targetId = last?.role === 'assistant' ? last.id : `temp-assistant-${Date.now()}`;
+    const controller = new AbortController();
+    streamAbort.current = controller;
+
+    setMessages((prev) =>
+      last?.role === 'assistant'
+        ? prev.map((m) => (m.id === targetId ? { ...m, content: '' } : m))
+        : [
+            ...prev,
+            { id: targetId, role: 'assistant', content: '', createdAt: new Date().toISOString() },
+          ],
+    );
     setRegenerating(true);
     setError(null);
     try {
-      await aiService.regenerate(activeId);
+      await aiService.regenerateStream(
+        activeId,
+        (token) => {
+          setMessages((prev) =>
+            prev.map((m) => (m.id === targetId ? { ...m, content: m.content + token } : m)),
+          );
+        },
+        controller.signal,
+      );
       await refresh(activeId);
       setCanRetry(false);
     } catch (err) {
@@ -249,6 +293,7 @@ export function AssistantClient() {
       await refresh(activeId);
     } finally {
       setRegenerating(false);
+      if (streamAbort.current === controller) streamAbort.current = null;
     }
   }
 
@@ -361,7 +406,7 @@ export function AssistantClient() {
           <div className="flex items-center justify-between gap-2">
             <span className="text-sm font-semibold text-foreground">Assistant chats</span>
             <div className="flex items-center gap-1">
-              <Button size="sm" variant="secondary" onClick={() => void newConversation()}>
+              <Button size="sm" onClick={() => void newConversation()}>
                 New
               </Button>
               {sidebarOpen && (
@@ -420,7 +465,7 @@ export function AssistantClient() {
                 <ActionMenu
                   label={`Options for ${conversation.title}`}
                   side="bottom"
-                  triggerClassName="absolute right-2 top-3 rounded-full p-1 text-subtle opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100"
+                  triggerClassName="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-1 text-subtle opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100"
                   items={[
                     {
                       label: 'Rename',
@@ -509,12 +554,7 @@ export function AssistantClient() {
                 ]}
               />
             )}
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => void newConversation()}
-              className="md:hidden"
-            >
+            <Button size="sm" onClick={() => void newConversation()} className="md:hidden">
               New
             </Button>
           </div>

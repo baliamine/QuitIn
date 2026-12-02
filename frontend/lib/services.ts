@@ -18,6 +18,7 @@ import type {
   Notification,
   Post,
   PostVisibility,
+  Profile,
   ReactionType,
   SharedAiConversation,
   User,
@@ -84,8 +85,11 @@ export const authService = {
 
 export const usersService = {
   getProfile: (username: string) => api.get<User>(`/users/${encodeURIComponent(username)}`),
-  search: (q: string, take = 20) =>
-    api.get<{ users: User[] }>(`/users/search?q=${encodeURIComponent(q)}&take=${take}`),
+  search: (q: string, take = 20, role?: 'JOBSEEKER' | 'COMPANY') => {
+    const qs = new URLSearchParams({ q, take: String(take) });
+    if (role) qs.set('role', role);
+    return api.get<{ users: User[] }>(`/users/search?${qs.toString()}`);
+  },
   suggestions: () => api.get<{ users: User[] }>('/users/suggestions'),
   follow: (username: string) =>
     api.post<{ following: boolean; requested: boolean }>(
@@ -96,7 +100,7 @@ export const usersService = {
   following: (username: string) =>
     api.get<{ users: User[] }>(`/users/${encodeURIComponent(username)}/following`),
   updateProfile: (input: Record<string, unknown>) =>
-    api.patch<User>('/users/me/profile', input),
+    api.patch<Profile>('/users/me/profile', input),
   addExperience: (input: Record<string, unknown>) =>
     api.post<Experience>('/users/me/experiences', input),
   updateExperience: (id: string, input: Record<string, unknown>) =>
@@ -181,11 +185,19 @@ export const postsService = {
 };
 
 export const jobsService = {
-  list: (params?: { q?: string; location?: string; type?: JobType; take?: number; skip?: number }) => {
+  list: (params?: {
+    q?: string;
+    location?: string;
+    type?: JobType;
+    sort?: 'newest' | 'oldest' | 'salary' | 'applicants';
+    take?: number;
+    skip?: number;
+  }) => {
     const qs = new URLSearchParams();
     if (params?.q) qs.set('q', params.q);
     if (params?.location) qs.set('location', params.location);
     if (params?.type) qs.set('type', params.type);
+    if (params?.sort) qs.set('sort', params.sort);
     if (params?.take) qs.set('take', String(params.take));
     if (params?.skip) qs.set('skip', String(params.skip));
     const query = qs.toString();
@@ -302,6 +314,18 @@ export const aiService = {
     api.post<{ assistantMessage: unknown; conversationId: string }>(
       `/ai/conversations/${id}/regenerate`,
     ),
+  sendMessageStream: (
+    id: string,
+    input: { content?: string; attachments?: Attachment[] },
+    onToken: (token: string) => void,
+    signal?: AbortSignal,
+  ) =>
+    api.streamPost(`/ai/conversations/${id}/messages/stream`, input, onToken, signal),
+  regenerateStream: (
+    id: string,
+    onToken: (token: string) => void,
+    signal?: AbortSignal,
+  ) => api.streamPost(`/ai/conversations/${id}/regenerate/stream`, {}, onToken, signal),
   share: (id: string) =>
     api.post<{ token: string; path: string }>(`/ai/conversations/${id}/share`),
   unshare: (id: string) => api.delete<{ success: boolean }>(`/ai/conversations/${id}/share`),

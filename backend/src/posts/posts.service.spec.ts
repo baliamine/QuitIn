@@ -34,7 +34,11 @@ describe('PostsService', () => {
       follow: { findUnique: jest.fn().mockResolvedValue(null) },
       hiddenPost: { upsert: jest.fn(), deleteMany: jest.fn() },
     };
-    notifications = { create: jest.fn().mockResolvedValue(null) };
+    notifications = {
+      create: jest.fn().mockResolvedValue(null),
+      removeWhere: jest.fn().mockResolvedValue({ count: 0, ids: [] }),
+      removePostNotifications: jest.fn().mockResolvedValue({ count: 0, ids: [] }),
+    };
     conversations = {
       findOrCreate: jest.fn(),
       assertParticipant: jest.fn(),

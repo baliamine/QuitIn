@@ -30,10 +30,11 @@ export class JobsController {
     @Query('q') q?: string,
     @Query('location') location?: string,
     @Query('type') type?: JobType,
+    @Query('sort') sort?: string,
     @Query('take') take?: string,
     @Query('skip') skip?: string,
   ) {
-    return this.jobs.list(userId, { q, location, type, take, skip });
+    return this.jobs.list(userId, { q, location, type, sort, take, skip });
   }
 
   @Get('me')

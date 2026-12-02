@@ -9,6 +9,8 @@ import { Card, CardHeader } from '@/components/ui/Card';
 import { Modal } from '@/components/ui/Modal';
 import { useToast } from '@/components/ui/Toast';
 import { usersService, uploadService, authService } from '@/lib/services';
+import { PROFILE_IMAGE_ACCEPT, validateProfileImage } from '@/lib/imageUpload';
+import { dispatchProfileUpdated } from '@/lib/profileEvents';
 import { applyTheme, getTheme, THEME_CHANGE_EVENT, type Theme } from '@/lib/theme';
 import { useAuth } from '@/hooks/useAuth';
 import { cn, formatMonthYear } from '@/lib/utils';
@@ -45,6 +47,8 @@ export function SettingsClient() {
   const [profile, setProfile] = useState<User | null>(null);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
   const [theme, setThemeState] = useState<Theme>('dark');
 
   const [form, setForm] = useState({
@@ -310,18 +314,60 @@ export function SettingsClient() {
 
   async function onAvatarChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+
+    setAvatarError(null);
+    const validationError = await validateProfileImage(file);
+    if (validationError) {
+      setAvatarError(validationError);
+      return;
+    }
+
+    const oldAvatarUrl = profile?.profile?.avatarUrl ?? null;
+    const previewUrl = URL.createObjectURL(file);
+    setAvatarPreview(previewUrl);
     setUploading(true);
+
     try {
       const { url } = await uploadService.avatar(file);
       await usersService.updateProfile({ avatarUrl: url });
       await reloadProfile();
+      dispatchProfileUpdated({
+        username: profile?.username,
+        oldAvatarUrl,
+        avatarUrl: url,
+      });
       toast.success('Profile picture updated');
     } catch (err) {
+      setAvatarError(err instanceof Error ? err.message : 'Could not upload the image.');
       toast.error(err instanceof Error ? err.message : 'Could not upload the image.');
     } finally {
+      URL.revokeObjectURL(previewUrl);
+      setAvatarPreview(null);
       setUploading(false);
-      e.target.value = '';
+    }
+  }
+
+  async function removeAvatar() {
+    if (uploading) return;
+    const oldAvatarUrl = profile?.profile?.avatarUrl ?? null;
+    setAvatarError(null);
+    setUploading(true);
+    try {
+      await usersService.updateProfile({ avatarUrl: null });
+      await reloadProfile();
+      dispatchProfileUpdated({
+        username: profile?.username,
+        oldAvatarUrl,
+        avatarUrl: null,
+      });
+      toast.success('Profile picture removed');
+    } catch (err) {
+      setAvatarError(err instanceof Error ? err.message : 'Could not remove the profile picture.');
+      toast.error(err instanceof Error ? err.message : 'Could not remove the profile picture.');
+    } finally {
+      setUploading(false);
     }
   }
 
@@ -382,21 +428,35 @@ export function SettingsClient() {
               <CardHeader title="Profile picture" />
               <div className="flex flex-col items-center gap-4 text-center">
                 <Avatar
-                  src={profile?.profile?.avatarUrl}
+                  src={avatarPreview ?? profile?.profile?.avatarUrl}
                   name={form.headline || profile?.username || user.username}
                   size="lg"
                 />
-                <label className="inline-flex cursor-pointer items-center rounded-lg border border-accent/40 bg-accent/10 px-3 py-2 text-sm font-medium text-accent transition-colors hover:bg-accent/20">
-                  <input
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp,image/gif"
-                    className="hidden"
-                    onChange={onAvatarChange}
-                    disabled={uploading}
-                  />
-                  {uploading ? 'Uploading…' : 'Change picture'}
-                </label>
-                <p className="text-xs text-subtle">PNG, JPG, WEBP or GIF up to 5 MB.</p>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <label className="inline-flex cursor-pointer items-center rounded-lg border border-accent/40 bg-accent/10 px-3 py-2 text-sm font-medium text-accent transition-colors hover:bg-accent/20">
+                    <input
+                      type="file"
+                      name="profile-picture"
+                      aria-label="Upload profile picture"
+                      accept={PROFILE_IMAGE_ACCEPT}
+                      className="hidden"
+                      onChange={(event) => void onAvatarChange(event)}
+                      disabled={uploading}
+                    />
+                    {uploading ? 'Uploading…' : profile?.profile?.avatarUrl ? 'Change picture' : 'Add picture'}
+                  </label>
+                  {profile?.profile?.avatarUrl && (
+                    <Button size="sm" variant="secondary" onClick={() => void removeAvatar()} disabled={uploading}>
+                      Remove
+                    </Button>
+                  )}
+                </div>
+                <p className="text-xs text-subtle">PNG, JPG, JPEG or WEBP up to 5 MB.</p>
+                {avatarError && (
+                  <p role="alert" className="text-xs text-danger">
+                    {avatarError}
+                  </p>
+                )}
               </div>
             </Card>
 

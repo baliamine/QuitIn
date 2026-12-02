@@ -11,6 +11,7 @@ import {
 import { usePathname, useRouter } from 'next/navigation';
 import { authService } from '@/lib/services';
 import { disconnectSocket } from '@/lib/socket';
+import { PROFILE_UPDATED_EVENT } from '@/lib/profileEvents';
 import type { User } from '@/types';
 
 interface AuthContextValue {
@@ -62,6 +63,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     void refresh();
   }, [refresh, isAuthPage]);
 
+  // Keep global auth user in sync with profile image/profile updates dispatched
+  // by any editing component, without polling.
+  useEffect(() => {
+    function onProfileUpdated() {
+      void refresh();
+      router.refresh();
+    }
+    window.addEventListener(PROFILE_UPDATED_EVENT, onProfileUpdated);
+    return () => window.removeEventListener(PROFILE_UPDATED_EVENT, onProfileUpdated);
+  }, [refresh, router]);
+
   const login = useCallback<AuthContextValue['login']>(
     async (input) => {
       const { user: loggedIn } = await authService.login(input);
@@ -90,7 +102,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const value = useMemo(
     () => ({ user, loading, refresh, login, register, logout, setUser }),
-    [user, loading, refresh, login, register, logout],
+    [user, loading, refresh, login, register, logout, setUser],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

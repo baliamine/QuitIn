@@ -18,8 +18,13 @@ async function bootstrap() {
   app.use(cookieParser());
   app.setGlobalPrefix('api');
 
-  // Serve uploaded files (avatars) statically.
-  app.useStaticAssets(join(process.cwd(), 'uploads'), { prefix: '/uploads/' });
+  // Serve uploaded files; profile images must not be cached after replacement/removal.
+  app.useStaticAssets(join(process.cwd(), 'uploads'), {
+    prefix: '/uploads/',
+    setHeaders: (res) => {
+      res.setHeader('Cache-Control', 'no-store');
+    },
+  });
 
   app.enableCors({
     origin: [frontendUrl, 'http://localhost:3000', 'http://127.0.0.1:3000'],

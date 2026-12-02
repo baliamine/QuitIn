@@ -64,7 +64,7 @@ export class UpdateProfileDto {
   @IsOptional()
   @IsString()
   @MaxLength(500)
-  avatarUrl?: string;
+  avatarUrl?: string | null;
 
   @IsOptional()
   @IsArray()

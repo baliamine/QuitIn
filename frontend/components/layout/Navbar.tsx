@@ -67,8 +67,18 @@ function BellIcon(props: React.SVGProps<SVGSVGElement>) {
   );
 }
 
+function LogOutIcon(props: React.SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} {...props}>
+      <path d="M10 17l5-5-5-5" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M15 12H3" strokeLinecap="round" />
+      <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 export function Navbar() {
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
   const toast = useToast();
   const pathname = usePathname();
   const router = useRouter();
@@ -132,9 +142,17 @@ export function Navbar() {
       const source = notification.actor ? `@${notification.actor.username} ` : '';
       toast.info(`New notification: ${source}${notification.message}`);
     }
+    function onNotificationRemoved() {
+      notificationsService
+        .unreadCount()
+        .then((res) => setUnread(res.count))
+        .catch(() => undefined);
+    }
     socket.on('notification:new', onNotification);
+    socket.on('notification:removed', onNotificationRemoved);
     return () => {
       socket.off('notification:new', onNotification);
+      socket.off('notification:removed', onNotificationRemoved);
     };
   }, [toast]);
 
@@ -144,8 +162,15 @@ export function Navbar() {
         setMenuOpen(false);
       }
     }
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') setMenuOpen(false);
+    }
     document.addEventListener('mousedown', onClick);
-    return () => document.removeEventListener('mousedown', onClick);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onClick);
+      document.removeEventListener('keydown', onKeyDown);
+    };
   }, []);
 
   return (
@@ -216,11 +241,15 @@ export function Navbar() {
                   />
                 </button>
                 {menuOpen && (
-                  <div className="absolute right-0 mt-2 w-52 animate-fade-in overflow-hidden rounded-xl border border-border bg-elevated py-1 shadow-xl">
+                  <div
+                    role="menu"
+                    className="absolute right-0 z-50 mt-2 w-52 max-w-[calc(100vw-2rem)] animate-fade-in overflow-hidden rounded-xl border border-border bg-elevated py-1 shadow-xl"
+                  >
                     <div className="border-b border-border px-4 py-2.5">
                       <p className="truncate text-sm font-medium text-foreground">@{user.username}</p>
                     </div>
                     <button
+                      role="menuitem"
                       onClick={() => {
                         setMenuOpen(false);
                         router.push(`/profile/${user.username}`);
@@ -230,6 +259,7 @@ export function Navbar() {
                       View profile
                     </button>
                     <button
+                      role="menuitem"
                       onClick={() => {
                         setMenuOpen(false);
                         router.push('/settings');
@@ -237,6 +267,18 @@ export function Navbar() {
                       className="block w-full px-4 py-2 text-left text-sm text-foreground hover:bg-surface hover:text-foreground"
                     >
                       Settings
+                    </button>
+                    <div className="my-1 border-t border-border" />
+                    <button
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        void logout();
+                      }}
+                      className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-danger hover:bg-surface"
+                    >
+                      <LogOutIcon className="h-4 w-4" />
+                      Logout
                     </button>
                   </div>
                 )}

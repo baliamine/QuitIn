@@ -6,7 +6,7 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, UserRole } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -50,7 +50,16 @@ const USER_CARD_SELECT = {
   role: true,
   lastActiveAt: true,
   profile: {
-    select: { avatarUrl: true, headline: true, bio: true, location: true, visibility: true },
+    select: {
+      avatarUrl: true,
+      headline: true,
+      bio: true,
+      location: true,
+      company: true,
+      industry: true,
+      companySize: true,
+      visibility: true,
+    },
   },
   _count: { select: { followers: true, posts: true } },
 } satisfies Prisma.UserSelect;
@@ -93,7 +102,10 @@ export class UsersService {
 
   async updateProfile(userId: string, dto: UpdateProfileDto) {
     const profile = await this.getProfileOrThrow(userId);
-    const { skills, username, ...rest } = dto;
+    const { skills, username, avatarUrl, ...rest } = dto;
+    if (avatarUrl !== undefined && avatarUrl !== null && avatarUrl.trim() === '') {
+      throw new BadRequestException('Invalid profile picture URL');
+    }
 
     return this.prisma.$transaction(async (tx) => {
       const user = await tx.user.findUnique({
@@ -118,6 +130,7 @@ export class UsersService {
         where: { id: profile.id },
         data: {
           ...rest,
+          ...(avatarUrl !== undefined ? { avatarUrl } : {}),
           ...(user?.role === 'COMPANY' && normalizedUsername ? { company: normalizedUsername } : {}),
         },
       });
@@ -307,30 +320,38 @@ export class UsersService {
     return blocks.map((b) => (b.blockerId === userId ? b.blockedId : b.blockerId));
   }
 
-  async search(currentUserId: string, q: string | undefined, take = 20, skip = 0) {
+  async search(
+    currentUserId: string,
+    q: string | undefined,
+    take = 20,
+    skip = 0,
+    role?: UserRole,
+  ) {
     const query = (q ?? '').trim();
     const blocked = await this.blockedIds(currentUserId);
+    const base: Prisma.UserWhereInput[] = [
+      { id: { not: currentUserId } },
+      ...(blocked.length ? [{ id: { notIn: blocked } }] : []),
+      ...(role ? [{ role }] : []),
+    ];
     const where: Prisma.UserWhereInput = query
       ? {
           AND: [
-            { id: { not: currentUserId } },
-            blocked.length ? { id: { notIn: blocked } } : {},
+            ...base,
             {
               OR: [
                 { username: { contains: query, mode: 'insensitive' } },
                 { profile: { is: { headline: { contains: query, mode: 'insensitive' } } } },
                 { profile: { is: { bio: { contains: query, mode: 'insensitive' } } } },
+                { profile: { is: { company: { contains: query, mode: 'insensitive' } } } },
+                { profile: { is: { industry: { contains: query, mode: 'insensitive' } } } },
+                { profile: { is: { location: { contains: query, mode: 'insensitive' } } } },
                 { profile: { is: { skills: { some: { name: { contains: query, mode: 'insensitive' } } } } } },
               ],
             },
           ],
         }
-      : {
-          AND: [
-            { id: { not: currentUserId } },
-            blocked.length ? { id: { notIn: blocked } } : {},
-          ],
-        };
+      : { AND: base };
 
     const users = await this.prisma.user.findMany({
       where,
@@ -391,6 +412,12 @@ export class UsersService {
 
     if (existing) {
       await this.prisma.follow.delete({ where: { id: existing.id } });
+      await this.notifications.removeWhere({
+        userId: target.id,
+        actorId: followerId,
+        type: 'FOLLOW',
+        entityId: followerId,
+      });
       return { following: false, requested: false };
     }
 
@@ -399,6 +426,12 @@ export class UsersService {
     });
     if (pendingRequest) {
       await this.prisma.followRequest.delete({ where: { id: pendingRequest.id } });
+      await this.notifications.removeWhere({
+        userId: target.id,
+        actorId: followerId,
+        type: 'FOLLOW_REQUEST',
+        entityId: followerId,
+      });
       return { following: false, requested: false };
     }
 
@@ -476,6 +509,12 @@ export class UsersService {
       }),
       this.prisma.followRequest.delete({ where: { id: request.id } }),
     ]);
+    await this.notifications.removeWhere({
+      userId: request.targetId,
+      actorId: request.requesterId,
+      type: 'FOLLOW_REQUEST',
+      entityId: request.requesterId,
+    });
     await this.notifications.create(request.requesterId, {
       type: 'FOLLOW_ACCEPTED',
       actorId: userId,
@@ -494,6 +533,12 @@ export class UsersService {
     }
     await this.assertNoBlock(userId, request.requesterId);
     await this.prisma.followRequest.delete({ where: { id: request.id } });
+    await this.notifications.removeWhere({
+      userId: request.targetId,
+      actorId: request.requesterId,
+      type: 'FOLLOW_REQUEST',
+      entityId: request.requesterId,
+    });
     return { success: true };
   }
 
@@ -528,6 +573,13 @@ export class UsersService {
         },
       }),
     ]);
+
+    await this.notifications.removeWhere({
+      OR: [
+        { userId, actorId: target.id },
+        { userId: target.id, actorId: userId },
+      ],
+    });
 
     return { blocked: true };
   }
@@ -580,6 +632,24 @@ export class UsersService {
     if (!user) throw new NotFoundException('User not found');
     const valid = await bcrypt.compare(password, user.passwordHash);
     if (!valid) throw new UnauthorizedException('Incorrect password');
+
+    const [posts, jobs, messages] = await Promise.all([
+      this.prisma.post.findMany({ where: { authorId: userId }, select: { id: true } }),
+      this.prisma.job.findMany({ where: { companyId: userId }, select: { id: true } }),
+      this.prisma.message.findMany({ where: { senderId: userId }, select: { id: true } }),
+    ]);
+    const entityIds = [
+      ...posts.map((post) => post.id),
+      ...jobs.map((job) => job.id),
+      ...messages.map((message) => message.id),
+    ];
+    await this.notifications.removeWhere({
+      OR: [
+        { actorId: userId },
+        ...(entityIds.length ? [{ entityId: { in: entityIds } }] : []),
+      ],
+    });
+
     await this.prisma.user.delete({ where: { id: userId } });
     return { success: true };
   }

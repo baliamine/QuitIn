@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { Avatar } from '@/components/ui/Avatar';
 import { Button } from '@/components/ui/Button';
 import { EmptyState, Spinner } from '@/components/ui/Feedback';
@@ -30,6 +31,7 @@ const ICONS: Record<Notification['type'], string> = {
 };
 
 export default function NotificationsPage() {
+  const router = useRouter();
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -48,15 +50,41 @@ export default function NotificationsPage() {
   useEffect(() => {
     const socket = getSocket();
     const onNew = () => void load();
+    const onRemoved = (payload: { ids?: string[] }) => {
+      const ids = payload?.ids ?? [];
+      if (!ids.length) {
+        void load();
+        return;
+      }
+      const removed = new Set(ids);
+      setNotifications((prev) => prev.filter((notification) => !removed.has(notification.id)));
+    };
+    const onFocus = () => void load();
     socket.on('notification:new', onNew);
+    socket.on('notification:removed', onRemoved);
+    window.addEventListener('focus', onFocus);
     return () => {
       socket.off('notification:new', onNew);
+      socket.off('notification:removed', onRemoved);
+      window.removeEventListener('focus', onFocus);
     };
   }, [load]);
 
-  async function markRead(id: string) {
-    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
-    await notificationsService.markRead(id).catch(() => undefined);
+  async function openNotification(
+    event: React.MouseEvent<HTMLAnchorElement>,
+    notification: Notification,
+    href: string,
+  ) {
+    event.preventDefault();
+    try {
+      await notificationsService.markRead(notification.id);
+      setNotifications((prev) =>
+        prev.map((item) => (item.id === notification.id ? { ...item, read: true } : item)),
+      );
+      router.push(href);
+    } catch {
+      // A stale notification is removed by the server; never navigate to it.
+    }
   }
 
   async function markAll() {
@@ -127,7 +155,8 @@ export default function NotificationsPage() {
               <Link
                 key={notification.id}
                 href={href}
-                onClick={() => void markRead(notification.id)}
+                prefetch={false}
+                onClick={(event) => void openNotification(event, notification, href)}
                 className={cn(
                   'flex items-start gap-3 rounded-xl border p-4 transition-colors',
                   notification.read

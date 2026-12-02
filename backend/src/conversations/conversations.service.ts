@@ -180,8 +180,8 @@ export class ConversationsService {
     const existing = await this.prisma.conversation.findFirst({
       where: {
         AND: [
-          { participants: { some: { userId: currentUserId } } },
-          { participants: { some: { userId: targetId } } },
+          { participants: { some: { userId: currentUserId, deletedAt: null } } },
+          { participants: { some: { userId: targetId, deletedAt: null } } },
         ],
       },
       include: {
@@ -203,11 +203,7 @@ export class ConversationsService {
     });
 
     if (existing) {
-      // Restore the conversation for the current user if they had deleted it.
-      await this.prisma.conversationParticipant.updateMany({
-        where: { conversationId: existing.id, userId: currentUserId },
-        data: { deletedAt: null, archivedAt: null },
-      });
+      // Re-opening a conversation must not resurrect one the user deleted.
       return { conversation: this.toSummary(existing, currentUserId), created: false };
     }
 
@@ -310,9 +306,8 @@ export class ConversationsService {
     const messages = await this.prisma.message.findMany({
       where: {
         conversationId,
-        ...(query
-          ? { content: { contains: query, mode: 'insensitive' }, deletedAt: null }
-          : {}),
+        deletedAt: null,
+        ...(query ? { content: { contains: query, mode: 'insensitive' } } : {}),
       },
       orderBy: { createdAt: 'asc' },
       take: Math.min(take, 100),
@@ -396,13 +391,20 @@ export class ConversationsService {
       data: { deletedAt: null, archivedAt: null },
     });
 
+    const preview = content
+      ? `sent you a message: ${content.slice(0, 80)}${content.length > 80 ? '…' : ''}`
+      : attachments.length === 1
+        ? `sent you an attachment: ${attachments[0].name}`
+        : `sent you ${attachments.length} attachments`;
+
     await Promise.all(
       participants.map((p) =>
         this.notifications.create(p.userId, {
           type: 'MESSAGE',
           actorId: currentUserId,
-          entityId: conversationId,
-          message: `sent you a message: ${content.slice(0, 80)}${content.length > 80 ? '…' : ''}`,
+          // Point at the exact message so deleting it invalidates this notification.
+          entityId: message.id,
+          message: preview,
           dedupe: false,
         }),
       ),
@@ -428,7 +430,13 @@ export class ConversationsService {
   private async assertOwnMessage(currentUserId: string, messageId: string) {
     const message = await this.prisma.message.findUnique({
       where: { id: messageId },
-      select: { id: true, senderId: true, conversationId: true, deletedAt: true },
+      select: {
+        id: true,
+        senderId: true,
+        conversationId: true,
+        deletedAt: true,
+        createdAt: true,
+      },
     });
     if (!message) throw new NotFoundException('Message not found');
     if (message.senderId !== currentUserId) {
@@ -456,6 +464,29 @@ export class ConversationsService {
       data: { deletedAt: new Date(), content: '' },
       include: MESSAGE_INCLUDE,
     });
+
+    // Notifications for the deleted message must not survive it.
+    await this.notifications.removeWhere({
+      type: 'MESSAGE',
+      entityId: messageId,
+    });
+
+    // Repair legacy rows that pointed at the conversation instead of the message.
+    const legacy = await this.prisma.notification.findFirst({
+      where: {
+        type: 'MESSAGE',
+        entityId: message.conversationId,
+        actorId: currentUserId,
+        createdAt: {
+          gte: message.createdAt,
+          lte: new Date(message.createdAt.getTime() + 10_000),
+        },
+      },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true },
+    });
+    if (legacy) await this.notifications.removeWhere({ id: legacy.id });
+
     return this.serializeMessage(updated);
   }
 
@@ -528,15 +559,35 @@ export class ConversationsService {
   }
 
   /**
-   * "Delete conversation" removes it from the current user's inbox only.
-   * The other participant keeps their copy, and a future message restores it.
+   * Permanently delete the shared conversation for every participant.
+   * Database cascades remove participants, messages, attachments and reactions;
+   * polymorphic notifications are cleaned up explicitly.
    */
   async deleteConversation(currentUserId: string, conversationId: string) {
     await this.assertParticipant(currentUserId, conversationId);
-    await this.prisma.conversationParticipant.update({
-      where: { conversationId_userId: { conversationId, userId: currentUserId } },
-      data: { deletedAt: new Date(), archivedAt: null },
+    const messages = await this.prisma.message.findMany({
+      where: { conversationId },
+      select: { id: true },
     });
+    const calls = await this.prisma.call.findMany({
+      where: { conversationId },
+      select: { id: true },
+    });
+    const messageIds = messages.map((message) => message.id);
+
+    await this.prisma.conversation.delete({ where: { id: conversationId } });
+
+    const removalOr: Prisma.NotificationWhereInput[] = [{ entityId: conversationId }];
+    if (messageIds.length) removalOr.push({ entityId: { in: messageIds } });
+    const callIds = calls.map((call) => call.id);
+    if (callIds.length) removalOr.push({ entityId: { in: callIds } });
+
+    await this.notifications.removeWhere({
+      type: { in: ['MESSAGE', 'CALL'] },
+      OR: removalOr,
+    });
+
+    // Conversation deletion no longer blocks creating a fresh thread.
     return { success: true };
   }
 

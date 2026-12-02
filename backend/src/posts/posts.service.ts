@@ -255,6 +255,7 @@ export class PostsService {
       throw new ForbiddenException('You can only delete your own posts');
     }
     await this.prisma.post.delete({ where: { id } });
+    await this.notifications.removePostNotifications(id);
     return { success: true };
   }
 
@@ -275,6 +276,13 @@ export class PostsService {
     if (existing && existing.type === dto.type) {
       await this.prisma.like.delete({ where: { id: existing.id } });
       myReaction = null;
+      await this.notifications.removeWhere({
+        userId: post.authorId,
+        actorId: userId,
+        type: 'LIKE',
+        entityId: postId,
+        message: 'reacted to your post',
+      });
     } else if (existing) {
       await this.prisma.like.update({ where: { id: existing.id }, data: { type: dto.type } });
     } else {
@@ -520,6 +528,13 @@ export class PostsService {
 
     if (existing) {
       await this.prisma.commentLike.delete({ where: { id: existing.id } });
+      await this.notifications.removeWhere({
+        userId: comment.authorId,
+        actorId: userId,
+        type: 'LIKE',
+        entityId: postId,
+        message: 'liked your comment',
+      });
     } else {
       await this.prisma.commentLike.create({ data: { commentId, userId } });
       await this.notifications.create(comment.authorId, {
@@ -546,6 +561,11 @@ export class PostsService {
       throw new ForbiddenException('You cannot delete this comment');
     }
     await this.prisma.comment.delete({ where: { id: commentId } });
+    await this.notifications.removeWhere({
+      type: 'COMMENT',
+      entityId: postId,
+      actorId: comment.authorId,
+    });
     return { success: true };
   }
 

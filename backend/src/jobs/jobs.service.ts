@@ -25,6 +25,8 @@ const COMPANY_SELECT = {
       headline: true,
       company: true,
       location: true,
+      industry: true,
+      companySize: true,
     },
   },
 } satisfies Prisma.UserSelect;
@@ -123,7 +125,14 @@ export class JobsService {
 
   async list(
     userId: string,
-    params: { q?: string; location?: string; type?: JobType; take?: number | string; skip?: number | string },
+    params: {
+      q?: string;
+      location?: string;
+      type?: JobType;
+      sort?: string;
+      take?: number | string;
+      skip?: number | string;
+    },
   ) {
     const q = params.q?.trim();
     const location = params.location?.trim();
@@ -131,6 +140,21 @@ export class JobsService {
     const parsedSkip = Number(params.skip);
     const take = Number.isFinite(parsedTake) && parsedTake > 0 ? Math.floor(parsedTake) : 20;
     const skip = Number.isFinite(parsedSkip) && parsedSkip > 0 ? Math.floor(parsedSkip) : 0;
+    const sort = ['newest', 'oldest', 'salary', 'applicants'].includes(params.sort ?? '')
+      ? (params.sort as 'newest' | 'oldest' | 'salary' | 'applicants')
+      : 'newest';
+    const orderBy: Prisma.JobOrderByWithRelationInput[] =
+      sort === 'oldest'
+        ? [{ createdAt: 'asc' }]
+        : sort === 'salary'
+          ? [
+              { salaryMax: { sort: 'desc', nulls: 'last' } },
+              { salaryMin: { sort: 'desc', nulls: 'last' } },
+              { createdAt: 'desc' },
+            ]
+          : sort === 'applicants'
+            ? [{ applications: { _count: 'desc' } }, { createdAt: 'desc' }]
+            : [{ createdAt: 'desc' }];
     const blocked = await this.blockedIds(userId);
 
     const where: Prisma.JobWhereInput = {
@@ -152,7 +176,7 @@ export class JobsService {
     const jobs = await this.prisma.job.findMany({
       where,
       select: jobSelect(userId),
-      orderBy: { createdAt: 'desc' },
+      orderBy,
       take: Math.min(take, 50),
       skip,
     });
@@ -238,6 +262,7 @@ export class JobsService {
   async remove(userId: string, jobId: string) {
     await this.assertOwner(userId, jobId);
     await this.prisma.job.delete({ where: { id: jobId } });
+    await this.notifications.removeJobNotifications(jobId);
     return { success: true };
   }
 
@@ -352,6 +377,14 @@ export class JobsService {
     await this.prisma.jobApplication.update({
       where: { id: application.id },
       data: { status: ApplicationStatus.WITHDRAWN },
+    });
+    // Previous application updates no longer describe a live application.
+    await this.notifications.removeWhere({
+      entityId: jobId,
+      OR: [
+        { userId: application.job.companyId, actorId: userId },
+        { userId, actorId: application.job.companyId },
+      ],
     });
     await this.notifications.create(application.job.companyId, {
       type: 'JOB_APPLICATION_UPDATE',

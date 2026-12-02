@@ -28,7 +28,7 @@ export class UsersController {
 
   @Get('search')
   search(@CurrentUser('id') userId: string, @Query() query: SearchQueryDto) {
-    return this.users.search(userId, query.q, query.take, query.skip);
+    return this.users.search(userId, query.q, query.take, query.skip, query.role);
   }
 
   @Get('suggestions')

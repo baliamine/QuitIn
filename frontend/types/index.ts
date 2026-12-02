@@ -11,6 +11,8 @@ export interface JobCompany {
     headline: string | null;
     company: string | null;
     location: string | null;
+    industry?: string | null;
+    companySize?: string | null;
   } | null;
 }
 

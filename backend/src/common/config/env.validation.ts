@@ -81,6 +81,17 @@ export function validateEnv(config: Record<string, unknown>): Record<string, unk
       'AI_API_KEY is empty - the AI assistant will answer with a setup message instead of live AI replies.',
     );
   }
+
+  const aiTimeoutRaw = read('AI_TIMEOUT_MS', '30000');
+  const aiTimeout = Number(aiTimeoutRaw);
+  if (!/^\d+$/.test(aiTimeoutRaw) || aiTimeout < 5000 || aiTimeout > 120000) {
+    problems.push('AI_TIMEOUT_MS must be a number between 5000 and 120000 milliseconds');
+  } else if (aiTimeout > 60000) {
+    warnings.push(
+      'AI_TIMEOUT_MS is above 60s. Prefer a faster AI_MODEL (for example gemini-3.5-flash-lite) over a long timeout.',
+    );
+  }
+
   const hasSmtp = Boolean(read('SMTP_HOST'));
   const hasResend = Boolean(read('RESEND_API_KEY'));
   if (!hasSmtp && !hasResend) {
