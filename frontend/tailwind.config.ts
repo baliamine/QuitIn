@@ -23,12 +23,21 @@ const config: Config = {
         subtle: 'rgb(var(--c-subtle) / <alpha-value>)',
         danger: 'rgb(var(--c-danger) / <alpha-value>)',
         success: 'rgb(var(--c-success) / <alpha-value>)',
-        // A brighter indigo-blue reads as energetic in both themes without
-        // losing contrast on white buttons.
         accent: {
-          DEFAULT: '#6366f1',
-          hover: '#4f46e5',
-          muted: '#4338ca',
+          DEFAULT: 'rgb(var(--c-accent) / <alpha-value>)',
+          hover: 'rgb(var(--c-accent-hover) / <alpha-value>)',
+          muted: 'rgb(var(--c-accent-muted) / <alpha-value>)',
+          foreground: 'rgb(var(--c-accent-foreground) / <alpha-value>)',
+        },
+        'role-company': {
+          DEFAULT: 'rgb(var(--c-role-company) / <alpha-value>)',
+          foreground: 'rgb(var(--c-role-company-foreground) / <alpha-value>)',
+          border: 'rgb(var(--c-role-company-border) / <alpha-value>)',
+        },
+        'role-jobseeker': {
+          DEFAULT: 'rgb(var(--c-role-jobseeker) / <alpha-value>)',
+          foreground: 'rgb(var(--c-role-jobseeker-foreground) / <alpha-value>)',
+          border: 'rgb(var(--c-role-jobseeker-border) / <alpha-value>)',
         },
       },
       fontFamily: {

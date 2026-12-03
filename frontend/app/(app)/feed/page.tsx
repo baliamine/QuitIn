@@ -17,7 +17,7 @@ import type { Post, User } from '@/types';
 const PAGE_SIZE = 10;
 
 export default function FeedPage() {
-  const { user } = useAuth();
+  const { user, setUser } = useAuth();
   const [tab, setTab] = useState<'all' | 'mine'>('all');
   const [posts, setPosts] = useState<Post[]>([]);
   const [suggestions, setSuggestions] = useState<User[]>([]);
@@ -250,6 +250,29 @@ export default function FeedPage() {
                     key={suggestion.id}
                     user={suggestion}
                     currentUsername={user?.username}
+                    onFollowChange={(username, state) => {
+                      let delta = 0;
+                      setSuggestions((prev) =>
+                        prev.map((s) => {
+                          if (s.username !== username) return s;
+                          delta = Number(state.following) - Number(!!s.isFollowing);
+                          return { ...s, isFollowing: state.following, isRequested: state.requested };
+                        }),
+                      );
+                      if (delta !== 0) {
+                        setUser((current) =>
+                          current?._count
+                            ? {
+                                ...current,
+                                _count: {
+                                  ...current._count,
+                                  following: Math.max(0, (current._count.following ?? 0) + delta),
+                                },
+                              }
+                            : current,
+                        );
+                      }
+                    }}
                   />
                 ))
               )}

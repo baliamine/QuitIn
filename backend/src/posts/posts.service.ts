@@ -54,6 +54,27 @@ export class PostsService {
     };
   }
 
+  private async attachFollowState(posts: any[], currentUserId: string) {
+    const authorIds = [
+      ...new Set(
+        posts
+          .flatMap((p) => [p.authorId, p.repostOf?.authorId])
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ];
+    if (authorIds.length === 0) return posts;
+    const follows = await this.prisma.follow.findMany({
+      where: { followerId: currentUserId, followingId: { in: authorIds } },
+      select: { followingId: true },
+    });
+    const set = new Set(follows.map((f) => f.followingId));
+    for (const p of posts) {
+      if (p.author) p.author.isFollowing = set.has(p.authorId);
+      if (p.repostOf?.author) p.repostOf.author.isFollowing = set.has(p.repostOf.authorId);
+    }
+    return posts;
+  }
+
   private serialize(post: any, currentUserId: string) {
     const reactions: Record<string, number> = {};
     for (const like of post.likes ?? []) {
@@ -176,6 +197,7 @@ export class PostsService {
       },
       include: this.postInclude(),
     });
+    await this.attachFollowState([post], authorId);
     return this.serialize(post, authorId);
   }
 
@@ -197,6 +219,7 @@ export class PostsService {
       skip,
       include: this.postInclude(),
     });
+    await this.attachFollowState(posts, currentUserId);
 
     return { posts: posts.map((p) => this.serialize(p, currentUserId)) };
   }
@@ -208,6 +231,7 @@ export class PostsService {
       include: this.postInclude(),
     });
     if (!post) throw new NotFoundException('Post not found');
+    await this.attachFollowState([post], currentUserId);
     return this.serialize(post, currentUserId);
   }
 
@@ -583,6 +607,7 @@ export class PostsService {
       skip,
       include: this.postInclude(),
     });
+    await this.attachFollowState(posts, currentUserId);
     return { posts: posts.map((p) => this.serialize(p, currentUserId)) };
   }
 }

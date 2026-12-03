@@ -22,7 +22,7 @@ export default function ProfilePage() {
   const username = params.username;
   const router = useRouter();
   const toast = useToast();
-  const { user: me } = useAuth();
+  const { user: me, setUser } = useAuth();
 
   const [profile, setProfile] = useState<User | null>(null);
   const [posts, setPosts] = useState<Post[]>([]);
@@ -31,6 +31,7 @@ export default function ProfilePage() {
   const [connectionsLoading, setConnectionsLoading] = useState(false);
   const [notFound, setNotFound] = useState(false);
   const [tab, setTab] = useState<'posts' | 'about' | 'followers' | 'following'>('posts');
+  const [followRequestBusy, setFollowRequestBusy] = useState(false);
 
 
   const isSelf = me?.username === username;
@@ -98,6 +99,28 @@ export default function ProfilePage() {
     );
   }
 
+  async function handleIncomingFollowRequest(action: 'accept' | 'reject') {
+    if (!profile?.incomingFollowRequestId || followRequestBusy) return;
+    setFollowRequestBusy(true);
+    try {
+      if (action === 'accept') {
+        await usersService.acceptFollowRequest(profile.incomingFollowRequestId);
+        setUser((current) =>
+          current?._count
+            ? { ...current, _count: { ...current._count, followers: (current._count.followers ?? 0) + 1 } }
+            : current,
+        );
+      } else {
+        await usersService.rejectFollowRequest(profile.incomingFollowRequestId);
+      }
+      setProfile((current) => (current ? { ...current, incomingFollowRequestId: null } : current));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not update follow request');
+    } finally {
+      setFollowRequestBusy(false);
+    }
+  }
+
   if (loading) {
     return (
       <div className="flex justify-center py-20">
@@ -152,32 +175,68 @@ export default function ProfilePage() {
                       >
                         Message
                       </Button>
+                      {profile.incomingFollowRequestId && (
+                        <div className="flex items-center gap-2">
+                          <Button
+                            size="sm"
+                            loading={followRequestBusy}
+                            onClick={() => void handleIncomingFollowRequest('accept')}
+                          >
+                            Accept
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={followRequestBusy}
+                            onClick={() => void handleIncomingFollowRequest('reject')}
+                          >
+                            Decline
+                          </Button>
+                        </div>
+                      )}
                       <FollowButton
                         username={profile.username}
                         initialFollowing={!!profile.isFollowing}
                         initialRequested={!!profile.isRequested}
                         size="md"
                         onChange={(state) =>
-                          setProfile((current) => {
-                            if (!current) return current;
-                            const wasFollowing = !!current.isFollowing;
-                            const followerDelta =
-                              Number(state.following) - Number(wasFollowing);
-                            return {
-                              ...current,
-                              isFollowing: state.following,
-                              isRequested: state.requested,
-                              _count: current._count
-                                ? {
-                                    ...current._count,
-                                    followers: Math.max(
-                                      0,
-                                      current._count.followers + followerDelta,
-                                    ),
-                                  }
-                                : current._count,
-                            };
-                          })
+                          {
+                            const wasFollowing = !!profile.isFollowing;
+                            const followerDelta = Number(state.following) - Number(wasFollowing);
+                            setProfile((current) => {
+                              if (!current) return current;
+                              return {
+                                ...current,
+                                isFollowing: state.following,
+                                isRequested: state.requested,
+                                _count: current._count
+                                  ? {
+                                      ...current._count,
+                                      followers: Math.max(
+                                        0,
+                                        current._count.followers + followerDelta,
+                                      ),
+                                    }
+                                  : current._count,
+                              };
+                            });
+                            if (followerDelta !== 0) {
+                              setUser((current) =>
+                                current?._count
+                                  ? {
+                                      ...current,
+                                      _count: {
+                                        ...current._count,
+                                        following: Math.max(
+                                          0,
+                                          (current._count.following ?? 0) + followerDelta,
+                                        ),
+                                      },
+                                    }
+                                  : current,
+                              );
+                            }
+                          }
                         }
                       />
                     </>
@@ -194,7 +253,13 @@ export default function ProfilePage() {
             <div className="mt-4">
               <div className="flex items-center gap-2">
                 <h1 className="text-xl font-bold text-foreground">{displayName}</h1>
-                <Badge className="text-xs">
+                <Badge
+                  className={`text-xs ${
+                    profile.role === 'COMPANY'
+                      ? 'border-role-company-border bg-role-company text-role-company-foreground'
+                      : 'border-role-jobseeker-border bg-role-jobseeker text-role-jobseeker-foreground'
+                  }`}
+                >
                   {profile.role === 'COMPANY' ? 'Company' : 'Job seeker'}
                 </Badge>
               </div>
@@ -323,6 +388,29 @@ export default function ProfilePage() {
                   currentUsername={me?.username}
                   followLabel={tab === 'followers' ? 'Follow back' : undefined}
                   followingLabel="Unfollow"
+                  onFollowChange={(targetUsername, state) => {
+                    let delta = 0;
+                    setConnections((prev) =>
+                      prev.map((c) => {
+                        if (c.username !== targetUsername) return c;
+                        delta = Number(state.following) - Number(!!c.isFollowing);
+                        return { ...c, isFollowing: state.following, isRequested: state.requested };
+                      }),
+                    );
+                    if (isSelf && tab === 'following' && delta !== 0) {
+                      setProfile((current) =>
+                        current?._count
+                          ? {
+                              ...current,
+                              _count: {
+                                ...current._count,
+                                following: Math.max(0, current._count.following + delta),
+                              },
+                            }
+                          : current,
+                      );
+                    }
+                  }}
                 />
               ))}
             </div>

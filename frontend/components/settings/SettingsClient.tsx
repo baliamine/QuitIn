@@ -409,11 +409,19 @@ export function SettingsClient() {
       {tab === 'profile' && (
         <div className="grid gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
           <div className="space-y-4">
-            <Card className="relative overflow-hidden border-accent/30 bg-gradient-to-br from-accent/10 via-surface to-surface">
+            <Card className={`relative overflow-hidden ${
+              isCompany
+                ? 'border-role-company-border bg-gradient-to-br from-role-company/40 via-surface to-surface'
+                : 'border-role-jobseeker-border bg-gradient-to-br from-role-jobseeker/40 via-surface to-surface'
+            }`}>
               <CardHeader title="Account type" />
               <div className="flex items-center gap-3">
-                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-accent/15 text-lg text-accent">
-                  {isCompany ? '◈' : '✦'}
+                <div className={`flex h-11 w-11 items-center justify-center rounded-xl text-lg ${
+                  isCompany
+                    ? 'bg-role-company text-role-company-foreground'
+                    : 'bg-role-jobseeker text-role-jobseeker-foreground'
+                }`}>
+                  {isCompany ? '🏢' : '💼'}
                 </div>
                 <div>
                   <p className="font-semibold text-foreground">

@@ -6,10 +6,10 @@ import { useRouter } from 'next/navigation';
 import { Avatar } from '@/components/ui/Avatar';
 import { Button } from '@/components/ui/Button';
 import { EmptyState, Spinner } from '@/components/ui/Feedback';
-import { notificationsService } from '@/lib/services';
+import { notificationsService, usersService } from '@/lib/services';
 import { getSocket } from '@/lib/socket';
 import { cn, timeAgo } from '@/lib/utils';
-import type { Notification } from '@/types';
+import type { FollowRequest, Notification } from '@/types';
 
 const ICONS: Record<Notification['type'], string> = {
   LIKE: '♥',
@@ -33,11 +33,18 @@ const ICONS: Record<Notification['type'], string> = {
 export default function NotificationsPage() {
   const router = useRouter();
   const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [followRequests, setFollowRequests] = useState<FollowRequest[]>([]);
   const [loading, setLoading] = useState(true);
+  const [busyRequestId, setBusyRequestId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      setNotifications(await notificationsService.list());
+      const [items, requests] = await Promise.all([
+        notificationsService.list(),
+        usersService.followRequests().catch(() => ({ requests: [] })),
+      ]);
+      setNotifications(items);
+      setFollowRequests(requests.requests);
     } finally {
       setLoading(false);
     }
@@ -92,6 +99,25 @@ export default function NotificationsPage() {
     await notificationsService.markAllRead().catch(() => undefined);
   }
 
+  async function handleFollowRequest(requestId: string, action: 'accept' | 'reject') {
+    setBusyRequestId(requestId);
+    try {
+      if (action === 'accept') await usersService.acceptFollowRequest(requestId);
+      else await usersService.rejectFollowRequest(requestId);
+      setFollowRequests((prev) => prev.filter((r) => r.id !== requestId));
+      setNotifications((prev) =>
+        prev.map((n) =>
+          n.type === 'FOLLOW_REQUEST' && n.actor?.id === followRequests.find((r) => r.id === requestId)?.user.id
+            ? { ...n, read: true }
+            : n,
+        ),
+      );
+      void load();
+    } finally {
+      setBusyRequestId(null);
+    }
+  }
+
   const hasUnread = notifications.some((n) => !n.read);
 
   return (
@@ -128,7 +154,10 @@ export default function NotificationsPage() {
                 notification.type === 'MEETING'
               ) {
                 href = `/messages?to=${encodeURIComponent(notification.actor.username)}`;
-              } else if (notification.type === 'FOLLOW') {
+              } else if (
+                notification.type === 'FOLLOW' ||
+                notification.type === 'FOLLOW_ACCEPTED'
+              ) {
                 href = `/profile/${notification.actor.username}`;
               }
             }
@@ -151,6 +180,10 @@ export default function NotificationsPage() {
             ) {
               href = `/jobs/${notification.entityId}`;
             }
+            const pendingRequest =
+              notification.type === 'FOLLOW_REQUEST'
+                ? followRequests.find((r) => r.user.id === notification.actor?.id)
+                : null;
             return (
               <Link
                 key={notification.id}
@@ -160,8 +193,8 @@ export default function NotificationsPage() {
                 className={cn(
                   'flex items-start gap-3 rounded-xl border p-4 transition-colors',
                   notification.read
-                    ? 'border-border bg-surface hover:border-strong'
-                    : 'border-accent/40 bg-accent/5 hover:border-accent/60',
+                    ? 'border-border bg-elevated/30 hover:bg-elevated/50 hover:border-strong'
+                    : 'border-accent/30 bg-accent/10 hover:bg-accent/15',
                 )}
               >
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-elevated text-sm">
@@ -184,6 +217,33 @@ export default function NotificationsPage() {
                     </p>
                   </div>
                   <p className="mt-1 text-xs text-subtle">{timeAgo(notification.createdAt)}</p>
+                  {pendingRequest && (
+                    <div className="mt-3 flex gap-2">
+                      <Button
+                        size="sm"
+                        loading={busyRequestId === pendingRequest.id}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          void handleFollowRequest(pendingRequest.id, 'accept');
+                        }}
+                      >
+                        Accept
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={busyRequestId === pendingRequest.id}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          void handleFollowRequest(pendingRequest.id, 'reject');
+                        }}
+                      >
+                        Decline
+                      </Button>
+                    </div>
+                  )}
                 </div>
                 {!notification.read && <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-accent" />}
               </Link>

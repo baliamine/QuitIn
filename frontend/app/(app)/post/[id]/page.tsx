@@ -102,8 +102,23 @@ export default function PostPage() {
               <div className="mt-4 flex gap-2">
                 <FollowButton
                   username={post.author.username}
-                  initialFollowing={false}
+                  initialFollowing={!!post.author.isFollowing}
+                  initialRequested={!!post.author.isRequested}
                   size="sm"
+                  onChange={(state) =>
+                    setPost((current) =>
+                      current
+                        ? {
+                            ...current,
+                            author: {
+                              ...current.author,
+                              isFollowing: state.following,
+                              isRequested: state.requested,
+                            },
+                          }
+                        : current,
+                    )
+                  }
                 />
                 <Link
                   href={`/messages?to=${encodeURIComponent(post.author.username)}`}

@@ -7,6 +7,8 @@ import {
   useEffect,
   useMemo,
   useState,
+  type Dispatch,
+  type SetStateAction,
 } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { authService } from '@/lib/services';
@@ -28,7 +30,7 @@ interface AuthContextValue {
     role?: 'JOBSEEKER' | 'COMPANY';
   }) => Promise<void>;
   logout: () => Promise<void>;
-  setUser: (user: User | null) => void;
+  setUser: Dispatch<SetStateAction<User | null>>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);

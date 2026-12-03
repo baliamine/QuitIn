@@ -136,25 +136,42 @@ export function RegisterForm() {
           <div className="grid grid-cols-2 gap-2">
             {(
               [
-                { value: 'JOBSEEKER', label: 'Job seeker', hint: 'Find and apply to jobs' },
-                { value: 'COMPANY', label: 'Company', hint: 'Post and manage jobs' },
+                {
+                  value: 'JOBSEEKER',
+                  label: 'Job seeker',
+                  hint: 'Find and apply to jobs',
+                  active: 'border-role-jobseeker-border bg-role-jobseeker text-role-jobseeker-foreground',
+                  idle: 'border-role-jobseeker-border/50 bg-role-jobseeker/30 hover:bg-role-jobseeker/50',
+                },
+                {
+                  value: 'COMPANY',
+                  label: 'Company',
+                  hint: 'Post and manage jobs',
+                  active: 'border-role-company-border bg-role-company text-role-company-foreground',
+                  idle: 'border-role-company-border/50 bg-role-company/30 hover:bg-role-company/50',
+                },
               ] as const
-            ).map((option) => (
-              <button
-                key={option.value}
-                type="button"
-                onClick={() => setForm({ ...form, role: option.value })}
-                className={cn(
-                  'rounded-lg border p-3 text-left transition-colors',
-                  form.role === option.value
-                    ? 'border-accent bg-accent/10'
-                    : 'border-border bg-elevated hover:border-strong',
-                )}
-              >
-                <span className="block text-sm font-medium text-foreground">{option.label}</span>
-                <span className="block text-xs text-subtle">{option.hint}</span>
-              </button>
-            ))}
+            ).map((option) => {
+              const selected = form.role === option.value;
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  onClick={() => setForm({ ...form, role: option.value })}
+                  className={cn(
+                    'rounded-lg border p-3 text-left transition-colors',
+                    selected ? option.active : option.idle,
+                  )}
+                >
+                  <span className={cn('block text-sm font-medium', selected ? 'text-inherit' : 'text-foreground')}>
+                    {option.label}
+                  </span>
+                  <span className={cn('block text-xs', selected ? 'opacity-80' : 'text-subtle')}>
+                    {option.hint}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
 

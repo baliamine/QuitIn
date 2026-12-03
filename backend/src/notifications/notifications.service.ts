@@ -341,7 +341,11 @@ export class NotificationsService {
 
   async unreadCount(userId: string) {
     const rows = await this.visibleNotifications(userId);
-    return { count: rows.filter((notification) => !notification.read).length };
+    // Message badge handles chat unread; keep MESSAGE notifications out of the bell count.
+    return {
+      count: rows.filter((notification) => !notification.read && notification.type !== 'MESSAGE')
+        .length,
+    };
   }
 
   async markRead(userId: string, id: string) {

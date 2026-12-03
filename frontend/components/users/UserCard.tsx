@@ -11,12 +11,14 @@ export function UserCard({
   currentUsername,
   followLabel,
   followingLabel,
+  onFollowChange,
 }: {
   user: User;
   showFollow?: boolean;
   currentUsername?: string;
   followLabel?: string;
   followingLabel?: string;
+  onFollowChange?: (username: string, state: { following: boolean; requested: boolean }) => void;
 }) {
   const name = user.profile?.company || user.profile?.headline || user.username;
   const description =
@@ -48,6 +50,7 @@ export function UserCard({
           initialRequested={!!user.isRequested}
           followLabel={followLabel}
           followingLabel={followingLabel}
+          onChange={(state) => onFollowChange?.(user.username, state)}
         />
       )}
     </div>

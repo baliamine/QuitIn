@@ -261,7 +261,7 @@ export class UsersService {
       throw new NotFoundException('User not found');
     }
 
-    const [isFollowing, request, blockByMe, blockOfMe] = await Promise.all([
+    const [isFollowing, request, incomingRequest, blockByMe, blockOfMe] = await Promise.all([
       currentUserId
         ? this.prisma.follow.findUnique({
             where: {
@@ -277,6 +277,14 @@ export class UsersService {
         ? this.prisma.followRequest.findUnique({
             where: {
               requesterId_targetId: { requesterId: currentUserId, targetId: user.id },
+            },
+            select: { id: true },
+          })
+        : null,
+      currentUserId
+        ? this.prisma.followRequest.findUnique({
+            where: {
+              requesterId_targetId: { requesterId: user.id, targetId: currentUserId },
             },
             select: { id: true },
           })
@@ -305,6 +313,7 @@ export class UsersService {
       ...user,
       isFollowing: Boolean(isFollowing),
       isRequested: Boolean(request),
+      incomingFollowRequestId: incomingRequest?.id ?? null,
       isBlockedByMe: Boolean(blockByMe),
       hasBlockedMe: Boolean(blockOfMe),
       canMessage: !blockByMe && !blockOfMe && !isSelf,
@@ -360,7 +369,28 @@ export class UsersService {
       skip,
       orderBy: { createdAt: 'desc' },
     });
-    return { users };
+    const userIds = users.map((u) => u.id);
+    const [follows, requests] = userIds.length
+      ? await Promise.all([
+          this.prisma.follow.findMany({
+            where: { followerId: currentUserId, followingId: { in: userIds } },
+            select: { followingId: true },
+          }),
+          this.prisma.followRequest.findMany({
+            where: { requesterId: currentUserId, targetId: { in: userIds } },
+            select: { targetId: true },
+          }),
+        ])
+      : [[], []];
+    const followingSet = new Set(follows.map((f) => f.followingId));
+    const requestedSet = new Set(requests.map((r) => r.targetId));
+    return {
+      users: users.map((u) => ({
+        ...u,
+        isFollowing: followingSet.has(u.id),
+        isRequested: requestedSet.has(u.id),
+      })),
+    };
   }
 
   async suggestions(currentUserId: string, take = 5) {
@@ -378,13 +408,23 @@ export class UsersService {
       take,
       orderBy: [{ followers: { _count: 'desc' } }, { createdAt: 'desc' }],
     });
-    return { users };
+    const userIds = users.map((u) => u.id);
+    const requests = userIds.length
+      ? await this.prisma.followRequest.findMany({
+          where: { requesterId: currentUserId, targetId: { in: userIds } },
+          select: { targetId: true },
+        })
+      : [];
+    const requestedSet = new Set(requests.map((r) => r.targetId));
+    return {
+      users: users.map((u) => ({ ...u, isFollowing: false, isRequested: requestedSet.has(u.id) })),
+    };
   }
 
   async toggleFollow(followerId: string, username: string) {
     const target = await this.prisma.user.findUnique({
       where: { username: username.toLowerCase() },
-      select: { id: true, profile: { select: { visibility: true } } },
+      select: { id: true, role: true, profile: { select: { visibility: true } } },
     });
     if (!target) {
       throw new NotFoundException('User not found');
@@ -411,7 +451,9 @@ export class UsersService {
     });
 
     if (existing) {
-      await this.prisma.follow.delete({ where: { id: existing.id } });
+      await this.prisma.follow.deleteMany({
+        where: { followerId, followingId: target.id },
+      });
       await this.notifications.removeWhere({
         userId: target.id,
         actorId: followerId,
@@ -435,7 +477,8 @@ export class UsersService {
       return { following: false, requested: false };
     }
 
-    if (target.profile?.visibility === 'PRIVATE') {
+    const isCompany = target.role === 'COMPANY';
+    if (target.profile?.visibility === 'PRIVATE' && !isCompany) {
       await this.prisma.followRequest.create({
         data: { requesterId: followerId, targetId: target.id },
       });
@@ -448,8 +491,10 @@ export class UsersService {
       return { following: false, requested: true };
     }
 
-    await this.prisma.follow.create({
-      data: { followerId, followingId: target.id },
+    await this.prisma.follow.upsert({
+      where: { followerId_followingId: { followerId, followingId: target.id } },
+      update: {},
+      create: { followerId, followingId: target.id },
     });
     await this.notifications.create(target.id, {
       type: 'FOLLOW',

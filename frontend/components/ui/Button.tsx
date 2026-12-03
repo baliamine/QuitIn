@@ -12,7 +12,7 @@ interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
 
 const variants: Record<Variant, string> = {
   primary:
-    'bg-accent text-white hover:bg-accent-hover focus-visible:ring-accent disabled:bg-accent/50',
+    'bg-accent text-accent-foreground hover:bg-accent-hover focus-visible:ring-accent disabled:bg-accent/50',
   secondary:
     'bg-elevated text-foreground hover:bg-elevated-hover border border-border focus-visible:ring-border',
   ghost: 'bg-transparent text-foreground hover:bg-elevated hover:text-foreground',

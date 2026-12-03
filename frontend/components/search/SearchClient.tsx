@@ -238,6 +238,18 @@ export function SearchClient({
     navigate(query, next);
   }
 
+  function handleFollowChange(username: string, state: { following: boolean; requested: boolean }) {
+    setResults((prev) => ({
+      ...prev,
+      people: prev.people.map((u) =>
+        u.username === username ? { ...u, isFollowing: state.following, isRequested: state.requested } : u,
+      ),
+      companies: prev.companies.map((u) =>
+        u.username === username ? { ...u, isFollowing: state.following, isRequested: state.requested } : u,
+      ),
+    }));
+  }
+
   const total =
     results.people.length + results.companies.length + results.jobs.length + results.posts.length;
   const hasResults = total > 0;
@@ -363,7 +375,7 @@ export function SearchClient({
             >
               <div className="space-y-2">
                 {results.people.slice(0, 3).map((result) => (
-                  <UserCard key={result.id} user={result} currentUsername={user?.username} />
+                  <UserCard key={result.id} user={result} currentUsername={user?.username} onFollowChange={handleFollowChange} />
                 ))}
               </div>
             </ResultSection>
@@ -377,7 +389,7 @@ export function SearchClient({
             >
               <div className="space-y-2">
                 {results.companies.slice(0, 3).map((result) => (
-                  <UserCard key={result.id} user={result} currentUsername={user?.username} />
+                  <UserCard key={result.id} user={result} currentUsername={user?.username} onFollowChange={handleFollowChange} />
                 ))}
               </div>
             </ResultSection>
@@ -414,7 +426,7 @@ export function SearchClient({
       ) : tab === 'people' || tab === 'companies' ? (
         <div className="space-y-2">
           {(tab === 'people' ? results.people : results.companies).map((result) => (
-            <UserCard key={result.id} user={result} currentUsername={user?.username} />
+            <UserCard key={result.id} user={result} currentUsername={user?.username} onFollowChange={handleFollowChange} />
           ))}
         </div>
       ) : tab === 'jobs' ? (

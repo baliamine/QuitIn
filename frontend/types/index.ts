@@ -127,6 +127,7 @@ export interface User {
   };
   isFollowing?: boolean;
   isRequested?: boolean;
+  incomingFollowRequestId?: string | null;
   isBlockedByMe?: boolean;
   hasBlockedMe?: boolean;
   canMessage?: boolean;
@@ -138,6 +139,8 @@ export interface PostAuthor {
   id: string;
   username: string;
   lastActiveAt?: string | null;
+  isFollowing?: boolean;
+  isRequested?: boolean;
   profile: {
     avatarUrl: string | null;
     headline: string | null;
