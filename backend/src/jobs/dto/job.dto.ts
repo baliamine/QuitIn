@@ -3,7 +3,22 @@ import {
   JobStatus,
   JobType,
 } from '@prisma/client';
-import { IsDateString, IsEnum, IsInt, IsNotEmpty, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import { Type } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsBoolean,
+  IsDateString,
+  IsEnum,
+  IsInt,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+  ValidateNested,
+} from 'class-validator';
 
 export class CreateJobDto {
   @IsString()
@@ -35,6 +50,24 @@ export class CreateJobDto {
   @Min(0)
   @Max(100_000_000)
   salaryMax?: number;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(8)
+  @ValidateNested({ each: true })
+  @Type(() => ScreeningQuestionInput)
+  questions?: ScreeningQuestionInput[];
+}
+
+export class ScreeningQuestionInput {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(300)
+  prompt: string;
+
+  @IsOptional()
+  @IsBoolean()
+  required?: boolean;
 }
 
 export class UpdateJobDto {
@@ -85,7 +118,15 @@ export class ApplyToJobDto {
 }
 
 export class UpdateApplicationDto {
-  @IsEnum([ApplicationStatus.REVIEWED, ApplicationStatus.ACCEPTED, ApplicationStatus.REJECTED])
+  @IsEnum([
+    ApplicationStatus.REVIEWED,
+    ApplicationStatus.SHORTLISTED,
+    ApplicationStatus.INTERVIEW,
+    ApplicationStatus.INTERVIEW_COMPLETED,
+    ApplicationStatus.ACCEPTED,
+    ApplicationStatus.HIRED,
+    ApplicationStatus.REJECTED,
+  ])
   status: ApplicationStatus;
 }
 

@@ -34,6 +34,7 @@ export default function NewJobPage() {
     salaryMin: '',
     salaryMax: '',
   });
+  const [questions, setQuestions] = useState<string[]>(['']);
   const [saving, setSaving] = useState(false);
 
   if (loading || user?.role !== 'COMPANY') return null;
@@ -49,6 +50,7 @@ export default function NewJobPage() {
         type: form.type,
         salaryMin: form.salaryMin ? Number(form.salaryMin) : undefined,
         salaryMax: form.salaryMax ? Number(form.salaryMax) : undefined,
+        questions: questions.map((prompt) => prompt.trim()).filter(Boolean).map((prompt) => ({ prompt, required: true })),
       });
       toast.success('Job offer posted');
       router.push(`/jobs/${job.id}`);
@@ -123,6 +125,29 @@ export default function NewJobPage() {
             value={form.description}
             onChange={(e) => setForm({ ...form, description: e.target.value })}
           />
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-medium text-foreground">Screening questions</legend>
+            <p className="text-xs text-subtle">Optional. Candidates answer these before they submit.</p>
+            {questions.map((question, index) => (
+              <Input
+                key={index}
+                name={`question-${index}`}
+                aria-label={`Screening question ${index + 1}`}
+                value={question}
+                placeholder="Ask something specific about the role"
+                onChange={(event) =>
+                  setQuestions((current) =>
+                    current.map((item, itemIndex) => (itemIndex === index ? event.target.value : item)),
+                  )
+                }
+              />
+            ))}
+            {questions.length < 8 && (
+              <Button type="button" variant="ghost" size="sm" onClick={() => setQuestions((current) => [...current, ''])}>
+                Add question
+              </Button>
+            )}
+          </fieldset>
           <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" onClick={() => router.back()}>
               Cancel

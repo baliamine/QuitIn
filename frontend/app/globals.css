@@ -3,63 +3,114 @@
 @tailwind utilities;
 
 @layer base {
-  /* ---- Dark theme (default) ---- */
+  /* Pastel tokens. Dark is the default paint (no flash). `html.light` switches
+     to the light palette; `html.dark` repeats the dark palette explicitly. */
   :root {
     color-scheme: dark;
+    --bg: #14121c;
+    --surface: #1d1a29;
+    --border: #2e2a40;
+    --text: #edeaf7;
+    --muted: #a19cb8;
+    --lavender-bg: #2d2650;
+    --lavender-fg: #c4b5fd;
+    --blue-bg: #1d2e45;
+    --blue-fg: #9cc7f2;
+    --mint-bg: #1b3a30;
+    --mint-fg: #8eddb8;
+    --peach-bg: #3f2a20;
+    --peach-fg: #f5b88f;
+    --blush-bg: #40212f;
+    --blush-fg: #f2a5c0;
+    --shadow: 0 10px 30px rgb(0 0 0 / 0.28);
+    --radius: 14px;
 
-    --c-background: 9 9 11; /* #09090b */
-    --c-surface: 16 16 19; /* #101013 */
-    --c-elevated: 23 23 27; /* #17171b */
-    --c-elevated-hover: 32 32 39; /* #202027 */
-    --c-border: 38 38 44; /* #26262c */
-    --c-strong: 63 63 70; /* #3f3f46 */
-    --c-foreground: 244 244 245; /* zinc-100 */
-    --c-muted: 161 161 170; /* zinc-400 */
-    --c-subtle: 113 113 122; /* zinc-500 */
-    --c-danger: 248 113 113; /* red-400 */
-    --c-success: 110 231 183; /* emerald-300 */
-    --c-accent: 99 102 241; /* #6366f1 */
-    --c-accent-hover: 79 70 229; /* #4f46e5 */
-    --c-accent-muted: 67 56 202; /* #4338ca */
-    --c-accent-foreground: 255 255 255;
-    --c-role-company: 23 23 27; /* same as elevated in dark */
-    --c-role-company-foreground: 244 244 245;
-    --c-role-company-border: 38 38 44;
-    --c-role-jobseeker: 23 23 27; /* same as elevated in dark */
-    --c-role-jobseeker-foreground: 244 244 245;
-    --c-role-jobseeker-border: 38 38 44;
-    --scroll-thumb: #2c2c33;
+    --c-background: 20 18 28;
+    --c-surface: 29 26 41;
+    --c-elevated: 37 34 51;
+    --c-elevated-hover: 49 44 69;
+    --c-border: 46 42 64;
+    --c-strong: 74 68 96;
+    --c-foreground: 237 234 247;
+    --c-muted: 161 156 184;
+    --c-subtle: 142 137 166;
+    --c-danger: 190 70 112;
+    --c-success: 142 221 184;
+    --c-accent: 144 215 255;
+    --c-accent-hover: 110 196 245;
+    --c-accent-muted: 28 48 64;
+    --c-accent-foreground: 20 28 40;
+    --cyan-bg: #163246;
+    --cyan-fg: #90d7ff;
+    --c-role-company: 63 42 32;
+    --c-role-company-foreground: 245 184 143;
+    --c-role-company-border: 90 62 46;
+    --c-role-jobseeker: 29 46 69;
+    --c-role-jobseeker-foreground: 156 199 242;
+    --c-role-jobseeker-border: 47 78 112;
+    --scroll-thumb: #4a4460;
   }
 
-  /* ---- Light theme (enabled by adding class="light" to <html>) ---- */
+  html.dark {
+    color-scheme: dark;
+  }
+
+  /* Light mode: keep #90D7FF for fills. Use #083c5d wherever that blue was text. */
+  html.light .text-accent,
+  html.light .hover\:text-accent:hover {
+    color: #083c5d;
+  }
+
   html.light {
     color-scheme: light;
+    --bg: #fbfaff;
+    --surface: #ffffff;
+    --border: #e9e5f5;
+    --text: #2b2740;
+    --muted: #6b6785;
+    /* Lavender foreground is slightly deeper than the starter swatch so small
+       chips clear WCAG AA on the lavender background. */
+    --lavender-bg: #e6ddfb;
+    --lavender-fg: #5538c2;
+    --blue-bg: #dcebfc;
+    --blue-fg: #2f6fae;
+    --mint-bg: #d9f5e8;
+    --mint-fg: #23805a;
+    --peach-bg: #ffe6d5;
+    --peach-fg: #b85a1f;
+    --blush-bg: #ffdde8;
+    --blush-fg: #9f2758;
+    --shadow: 0 10px 30px rgb(43 39 64 / 0.06);
+    --radius: 14px;
 
-    /* Pastel, higher-contrast light palette for readability */
-    --c-background: 248 250 252; /* slate-50 */
-    --c-surface: 255 255 255; /* white */
-    --c-elevated: 241 245 249; /* slate-100 */
-    --c-elevated-hover: 226 232 240; /* slate-200 */
-    --c-border: 203 213 225; /* slate-300 - stronger for visibility */
-    --c-strong: 148 163 184; /* slate-400 */
-    --c-foreground: 15 23 42; /* slate-900 */
-    --c-muted: 51 65 85; /* slate-700 */
-    --c-subtle: 71 85 105; /* slate-600 */
-    --c-danger: 220 38 38; /* red-600 */
-    --c-success: 22 163 74; /* green-600 */
-    /* Readable accent for light mode */
-    --c-accent: 79 70 229; /* indigo-600 */
-    --c-accent-hover: 67 56 202; /* indigo-700 */
-    --c-accent-muted: 99 102 241; /* indigo-500 */
-    --c-accent-foreground: 255 255 255;
-    /* Role pastels: company golden, jobseeker green */
-    --c-role-company: 255 251 235; /* amber-50 - very light gold */
-    --c-role-company-foreground: 146 64 14; /* amber-800 */
-    --c-role-company-border: 253 230 138; /* amber-200 */
-    --c-role-jobseeker: 220 252 231; /* green-100 */
-    --c-role-jobseeker-foreground: 22 101 52; /* green-800 */
-    --c-role-jobseeker-border: 134 239 172; /* green-300 */
-    --scroll-thumb: #94a3b8;
+    --c-background: 251 250 255;
+    --c-surface: 255 255 255;
+    --c-elevated: 244 241 251;
+    --c-elevated-hover: 235 230 247;
+    --c-border: 233 229 245;
+    --c-strong: 201 194 222;
+    --c-foreground: 43 39 64;
+    --c-muted: 107 103 133;
+    --c-subtle: 92 88 116;
+    --c-danger: 159 39 88;
+    --c-success: 35 128 90;
+    --c-accent: 144 215 255;
+    --c-accent-hover: 110 196 245;
+    --c-accent-muted: 226 244 255;
+    /* Navy is for text on the light accent and for accent-colored labels. */
+    --c-accent-foreground: 8 60 93;
+    --c-accent-ink: 8 60 93;
+    --cyan-bg: #d7f3ff;
+    --cyan-fg: #083c5d;
+    --amber-bg: #fff4d6;
+    --amber-fg: #7a4e00;
+    --c-role-company: 255 230 213;
+    --c-role-company-foreground: 184 90 31;
+    --c-role-company-border: 245 184 143;
+    --c-role-jobseeker: 220 235 252;
+    --c-role-jobseeker-foreground: 47 111 174;
+    --c-role-jobseeker-border: 156 199 242;
+    --scroll-thumb: #c9c2de;
   }
 
   html,
@@ -95,6 +146,45 @@
 
 @layer utilities {
   .focus-ring {
-    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70;
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70 focus-visible:ring-offset-2 focus-visible:ring-offset-background;
+  }
+
+  .status-chip {
+    border-color: transparent;
+    font-weight: 600;
+  }
+  .status-submitted {
+    background: var(--amber-bg, var(--blue-bg));
+    color: var(--amber-fg, var(--blue-fg));
+  }
+  .status-viewed {
+    background: var(--lavender-bg);
+    color: var(--lavender-fg);
+  }
+  .status-shortlisted {
+    background: var(--lavender-bg);
+    color: var(--lavender-fg);
+  }
+  .status-interview,
+  .status-interview-done {
+    background: var(--peach-bg);
+    color: var(--peach-fg);
+  }
+  .status-offer {
+    background: var(--cyan-bg);
+    color: var(--cyan-fg);
+  }
+  .status-hired {
+    background: var(--mint-bg);
+    color: var(--mint-fg);
+  }
+  .status-rejected {
+    background: var(--blush-bg);
+    color: var(--blush-fg);
+  }
+  .status-draft,
+  .status-withdrawn {
+    background: rgb(var(--c-elevated));
+    color: rgb(var(--c-subtle));
   }
 }

@@ -607,4 +607,47 @@ export class AiService {
     const assistantMessage = await this.persistAssistant(conversationId, replyText);
     return { assistantMessage, conversationId };
   }
+
+  /** One-shot completion for recruitment analysis. Does not store a chat. */
+  async completePrompt(system: string, user: string): Promise<string> {
+    const { baseUrl, apiKey, model, timeoutMs } = this.providerConfig();
+    if (!apiKey) {
+      throw new ServiceUnavailableException(
+        'The AI assistant is not configured. Set AI_API_KEY to enable analysis.',
+      );
+    }
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(`${baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model,
+          temperature: 0.2,
+          messages: [
+            { role: 'system', content: system },
+            { role: 'user', content: user },
+          ],
+        }),
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        const text = await res.text();
+        this.logger.error(`AI provider error ${res.status}: ${this.redact(text, apiKey)}`);
+        throw new ServiceUnavailableException('AI provider returned an error');
+      }
+      const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+      const reply = data.choices?.[0]?.message?.content?.trim();
+      if (!reply) throw new ServiceUnavailableException('AI provider returned an empty response');
+      return reply;
+    } catch (err) {
+      throw this.providerFailure(err, apiKey, timeoutMs);
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
 }

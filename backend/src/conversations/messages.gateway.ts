@@ -16,6 +16,7 @@ import { ConversationsService } from './conversations.service';
 import { CallsService } from '../calls/calls.service';
 import { SendMessageDto } from './dto/conversation.dto';
 import {
+  APPLICATION_UPDATED,
   NOTIFICATION_NEW,
   NOTIFICATION_REMOVED,
   notificationEvents,
@@ -74,6 +75,12 @@ export class MessagesGateway implements OnGatewayConnection, OnGatewayDisconnect
         this.server?.to(`user:${payload.userId}`).emit('notification:removed', {
           ids: payload.ids,
         });
+      },
+    );
+    notificationEvents.on(
+      APPLICATION_UPDATED,
+      (payload: { userId: string; applicationId: string; status: string }) => {
+        this.server?.to(`user:${payload.userId}`).emit('application:updated', payload);
       },
     );
   }

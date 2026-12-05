@@ -15,8 +15,9 @@ import {
   JOB_TYPE_LABELS,
   salaryLabel,
 } from '@/components/jobs/JobCard';
+import { canCompanySet } from '@/lib/applicationStatus';
 import { useAuth } from '@/hooks/useAuth';
-import { jobsService } from '@/lib/services';
+import { jobsService, recruitmentService } from '@/lib/services';
 import { formatMonthYear, timeAgo } from '@/lib/utils';
 import type { ApplicationStatus, Job, JobApplication, JobType } from '@/types';
 
@@ -28,7 +29,7 @@ export default function JobDetailPage() {
   const { user } = useAuth();
   const [job, setJob] = useState<Job | null>(null);
   const [loading, setLoading] = useState(true);
-  const [coverLetter, setCoverLetter] = useState('');
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
   const [edit, setEdit] = useState({
@@ -55,12 +56,17 @@ export default function JobDetailPage() {
 
   const loadApplicants = useCallback(async () => {
     if (!isOwner) return;
-    const res = await jobsService.applicants(id, applicantFilter || undefined);
-    setApplicants(res.applications);
-  }, [id, isOwner, applicantFilter]);
+    try {
+      const res = await jobsService.applicants(id, applicantFilter || undefined);
+      setApplicants(res.applications);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not load applicants');
+    }
+  }, [id, isOwner, applicantFilter, toast]);
 
   const load = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const data = await jobsService.get(id);
       setJob(data);
@@ -69,9 +75,12 @@ export default function JobDetailPage() {
         description: data.description,
         location: data.location,
         type: data.type,
-        salaryMin: data.salaryMin ? String(data.salaryMin) : '',
-        salaryMax: data.salaryMax ? String(data.salaryMax) : '',
+        salaryMin: data.salaryMin != null ? String(data.salaryMin) : '',
+        salaryMax: data.salaryMax != null ? String(data.salaryMax) : '',
       });
+    } catch (error) {
+      setJob(null);
+      setLoadError(error instanceof Error ? error.message : 'Could not load this job');
     } finally {
       setLoading(false);
     }
@@ -84,20 +93,6 @@ export default function JobDetailPage() {
   useEffect(() => {
     void loadApplicants();
   }, [loadApplicants]);
-
-  async function apply() {
-    setBusy(true);
-    try {
-      await jobsService.apply(id, coverLetter || undefined);
-      toast.success('Application submitted');
-      setCoverLetter('');
-      await load();
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not apply');
-    } finally {
-      setBusy(false);
-    }
-  }
 
   async function withdraw() {
     setBusy(true);
@@ -177,6 +172,11 @@ export default function JobDetailPage() {
     setBusy(true);
     try {
       if (recruiting.kind === 'interview') {
+        if (!scheduledAt) {
+          toast.error('Choose a date and time for the interview');
+          setBusy(false);
+          return;
+        }
         await jobsService.inviteToInterview(id, recruiting.applicationId, {
           message: recruitMessage.trim(),
           scheduledAt: scheduledAt ? new Date(scheduledAt).toISOString() : undefined,
@@ -207,7 +207,12 @@ export default function JobDetailPage() {
   }
 
   if (!job) {
-    return <EmptyState title="Job not found" description="This offer may have been removed." />;
+    return (
+      <EmptyState
+        title={loadError ? 'Could not load this job' : 'Job not found'}
+        description={loadError || 'This offer may have been removed.'}
+      />
+    );
   }
 
   const salary = salaryLabel(job);
@@ -336,41 +341,43 @@ export default function JobDetailPage() {
                 : 'Apply to this job'
             }
           />
-          {myApplication ? (
+          {myApplication && myApplication.status !== 'DRAFT' && myApplication.status !== 'WITHDRAWN' ? (
             <div className="space-y-4">
               <ApplicationProgress status={myApplication.status} />
               <div className="flex flex-wrap gap-2">
-                {myApplication.status === 'WITHDRAWN' ? (
-                  job.status === 'OPEN' && (
-                    <Button onClick={apply} loading={busy}>
-                      Apply again
-                    </Button>
-                  )
-                ) : (
-                  <Button variant="secondary" onClick={withdraw} loading={busy}>
-                    Withdraw application
-                  </Button>
-                )}
-                <Link
-                  href={`/messages?to=${encodeURIComponent(job.company.username)}`}
-                  className={buttonClasses('ghost', 'md')}
-                >
-                  Message company
+                <Link href={`/applications/${myApplication.id}`} className={buttonClasses('secondary', 'md')}>
+                  View application
                 </Link>
+                <Button variant="secondary" onClick={withdraw} loading={busy}>
+                  Withdraw application
+                </Button>
               </div>
             </div>
           ) : job.status === 'OPEN' ? (
-            <div className="space-y-4">
-              <Textarea
-                name="cover-letter"
-                label="Cover letter (optional)"
-                rows={5}
-                value={coverLetter}
-                onChange={(e) => setCoverLetter(e.target.value)}
-              />
-              <Button onClick={apply} loading={busy}>
-                Submit application
-              </Button>
+            <div className="space-y-3">
+              <p className="text-sm text-muted">
+                {myApplication?.status === 'DRAFT'
+                  ? 'You have a draft for this role.'
+                  : 'Applications use your profile, a CV, and any screening questions.'}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Link href={`/jobs/${id}/apply`} className={buttonClasses('primary', 'md')}>
+                  {myApplication?.status === 'DRAFT' || myApplication?.status === 'WITHDRAWN'
+                    ? 'Continue application'
+                    : 'Start application'}
+                </Link>
+                <Button
+                  variant="secondary"
+                  onClick={() =>
+                    void recruitmentService.saveJob(id).then(
+                      () => toast.success('Job saved'),
+                      (err: unknown) => toast.error(err instanceof Error ? err.message : 'Could not save this job'),
+                    )
+                  }
+                >
+                  Save job
+                </Button>
+              </div>
             </div>
           ) : (
             <p className="text-sm text-muted">This job offer is closed.</p>
@@ -383,18 +390,9 @@ export default function JobDetailPage() {
           <CardHeader
             title="Applicants"
             action={
-              <select
-                value={applicantFilter}
-                onChange={(e) => setApplicantFilter(e.target.value as ApplicationStatus | '')}
-                className="h-8 rounded-lg border border-border bg-elevated px-2 text-xs text-foreground"
-              >
-                <option value="">All</option>
-                {Object.entries(APPLICATION_LABELS).map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
+              <Link href={`/jobs/${id}/applicants`} className={buttonClasses('secondary', 'sm')}>
+                Open board
+              </Link>
             }
           />
           {applicants.length === 0 ? (
@@ -440,15 +438,15 @@ export default function JobDetailPage() {
                     <Button
                       size="sm"
                       onClick={() => setStatus(application.id, 'ACCEPTED')}
-                      disabled={application.status === 'ACCEPTED'}
+                      disabled={!canCompanySet(application.status, 'ACCEPTED')}
                     >
-                      Accept
+                      Offer
                     </Button>
                     <Button
                       size="sm"
                       variant="secondary"
                       onClick={() => setStatus(application.id, 'REJECTED')}
-                      disabled={application.status === 'REJECTED'}
+                      disabled={!canCompanySet(application.status, 'REJECTED')}
                     >
                       Reject
                     </Button>
@@ -456,9 +454,17 @@ export default function JobDetailPage() {
                       size="sm"
                       variant="ghost"
                       onClick={() => setStatus(application.id, 'REVIEWED')}
-                      disabled={application.status === 'REVIEWED'}
+                      disabled={!canCompanySet(application.status, 'REVIEWED')}
                     >
-                      Mark reviewed
+                      Mark viewed
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setStatus(application.id, 'SHORTLISTED')}
+                      disabled={!canCompanySet(application.status, 'SHORTLISTED')}
+                    >
+                      Shortlist
                     </Button>
                     <Link
                       href={`/messages?to=${encodeURIComponent(application.applicant?.username ?? '')}`}
@@ -540,7 +546,7 @@ export default function JobDetailPage() {
           />
           {recruiting?.kind === 'interview' && (
             <Input
-              label="Date & time (optional)"
+              label="Date and time"
               type="datetime-local"
               value={scheduledAt}
               onChange={(event) => setScheduledAt(event.target.value)}
@@ -570,33 +576,34 @@ export default function JobDetailPage() {
 }
 
 function ApplicationProgress({ status }: { status: ApplicationStatus }) {
-  const closed = status === 'REJECTED' || status === 'WITHDRAWN';
-  const steps = [
-    { label: 'Applied', done: true },
-    { label: 'Reviewed', done: status !== 'PENDING' && !closed },
-    {
-      label: status === 'ACCEPTED' ? 'Accepted' : status === 'REJECTED' ? 'Rejected' : 'Decision',
-      done: status === 'ACCEPTED' || status === 'REJECTED',
-    },
-  ];
+  if (status === 'WITHDRAWN' || status === 'DRAFT') {
+    return (
+      <p className="mt-3 text-xs font-medium text-subtle">
+        {status === 'DRAFT' ? 'Draft, not submitted' : 'Withdrawn'}
+      </p>
+    );
+  }
+  const steps = ['Submitted', 'Viewed', 'Shortlisted', 'Interview', 'Offer'];
+  const index =
+    status === 'REJECTED'
+      ? 1
+      : ['PENDING', 'REVIEWED', 'SHORTLISTED', 'INTERVIEW', 'ACCEPTED'].indexOf(status);
 
   return (
-    <div className="mt-3 flex flex-wrap gap-2">
-      {steps.map((step) => (
-        <span
-          key={step.label}
+    <ol className="mt-3 flex flex-wrap gap-2">
+      {steps.map((label, step) => (
+        <li
+          key={label}
           className={`rounded-full px-2 py-1 text-[11px] ${
-            status === 'WITHDRAWN'
-              ? 'bg-elevated text-subtle'
-              : step.done
-                ? 'bg-accent/10 text-accent'
-                : 'bg-elevated text-muted'
+            step <= index ? 'bg-accent/10 text-accent' : 'bg-elevated text-muted'
           }`}
         >
-          {step.done ? '✓ ' : '○ '}
-          {status === 'WITHDRAWN' ? 'Withdrawn' : step.label}
-        </span>
+          {label}
+        </li>
       ))}
-    </div>
+      {status === 'REJECTED' && (
+        <li className="status-chip status-rejected rounded-full px-2 py-1 text-[11px]">Rejected</li>
+      )}
+    </ol>
   );
 }

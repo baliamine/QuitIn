@@ -1,0 +1,13 @@
+import { Module } from '@nestjs/common';
+import { ApplicationsModule } from '../applications/applications.module';
+import { CalendarModule } from '../calendar/calendar.module';
+import { InterviewsController } from './interviews.controller';
+import { InterviewsService } from './interviews.service';
+
+@Module({
+  imports: [ApplicationsModule, CalendarModule],
+  controllers: [InterviewsController],
+  providers: [InterviewsService],
+  exports: [InterviewsService],
+})
+export class InterviewsModule {}

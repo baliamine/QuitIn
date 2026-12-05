@@ -58,6 +58,26 @@ export class UpdateProfileDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(500)
+  coverUrl?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  culture?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  benefits?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  contactEmail?: string;
+
+  @IsOptional()
+  @IsString()
   @MaxLength(300)
   website?: string;
 

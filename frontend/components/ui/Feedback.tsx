@@ -36,16 +36,23 @@ export function EmptyState({
   title,
   description,
   icon,
+  action,
 }: {
   title: string;
   description?: string;
   icon?: React.ReactNode;
+  action?: React.ReactNode;
 }) {
   return (
     <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border px-6 py-12 text-center">
       {icon && <div className="mb-3 text-subtle">{icon}</div>}
       <p className="text-sm font-medium text-foreground">{title}</p>
       {description && <p className="mt-1 max-w-sm text-sm text-subtle">{description}</p>}
+      {action && <div className="mt-4">{action}</div>}
     </div>
   );
+}
+
+export function Skeleton({ className }: { className?: string }) {
+  return <div className={cn('animate-pulse rounded-lg bg-elevated', className)} aria-hidden />;
 }

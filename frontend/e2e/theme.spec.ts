@@ -20,7 +20,7 @@ test.describe('Theme on public pages', () => {
     await toggle.click();
     await expect(page.locator('html')).toHaveClass(/light/);
     const lightBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-    expect(lightBg).toBe('rgb(250, 250, 250)');
+    expect(lightBg).toBe('rgb(251, 250, 255)');
 
     // Choice survives a reload (inline script applies it before paint).
     await page.reload();
@@ -59,13 +59,13 @@ test.describe('Dark / light theme (full stack)', () => {
     // Starts in dark mode (default).
     await expect(page.locator('html')).not.toHaveClass(/light/);
     const darkBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-    expect(darkBg).toBe('rgb(9, 9, 11)');
+    expect(darkBg).toBe('rgb(20, 18, 28)');
 
     // Toggle to light via the header button.
     await page.getByRole('button', { name: 'Switch to light mode' }).click();
     await expect(page.locator('html')).toHaveClass(/light/);
     const lightBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-    expect(lightBg).toBe('rgb(250, 250, 250)');
+    expect(lightBg).toBe('rgb(251, 250, 255)');
 
     // Persisted in localStorage.
     const stored = await page.evaluate(() => localStorage.getItem('quitin-theme'));
@@ -75,7 +75,7 @@ test.describe('Dark / light theme (full stack)', () => {
     await page.reload();
     await expect(page.locator('html')).toHaveClass(/light/);
     const bgAfterReload = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-    expect(bgAfterReload).toBe('rgb(250, 250, 250)');
+    expect(bgAfterReload).toBe('rgb(251, 250, 255)');
 
     // Toggle back to dark.
     await page.getByRole('button', { name: 'Switch to dark mode' }).click();

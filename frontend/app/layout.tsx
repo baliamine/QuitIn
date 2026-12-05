@@ -20,7 +20,7 @@ export default function RootLayout({
         <script
           dangerouslySetInnerHTML={{
             __html:
-              "try{if(localStorage.getItem('quitin-theme')==='light')document.documentElement.classList.add('light')}catch(e){}",
+              "try{var light=localStorage.getItem('quitin-theme')==='light';document.documentElement.classList.toggle('light',light);document.documentElement.classList.toggle('dark',!light)}catch(e){}",
           }}
         />
         <Providers>{children}</Providers>

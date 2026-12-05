@@ -6,7 +6,8 @@ import { Avatar } from '@/components/ui/Avatar';
 import { Button, buttonClasses } from '@/components/ui/Button';
 import { Badge, EmptyState } from '@/components/ui/Feedback';
 import { Input } from '@/components/ui/Input';
-import { APPLICATION_LABELS, JobCard } from '@/components/jobs/JobCard';
+import { JobCard } from '@/components/jobs/JobCard';
+import { APPLICATION_LABELS, STATUS_CHIP } from '@/lib/applicationStatus';
 import { useAuth } from '@/hooks/useAuth';
 import { jobsService } from '@/lib/services';
 import { cn, timeAgo } from '@/lib/utils';
@@ -32,20 +33,19 @@ const SORTS: { value: JobSort; label: string }[] = [
 
 const APPLICATION_STATUSES: { value: ApplicationStatus | ''; label: string }[] = [
   { value: '', label: 'All statuses' },
-  { value: 'PENDING', label: 'Pending' },
-  { value: 'REVIEWED', label: 'Reviewed' },
-  { value: 'ACCEPTED', label: 'Accepted' },
-  { value: 'REJECTED', label: 'Rejected' },
-  { value: 'WITHDRAWN', label: 'Withdrawn' },
+  { value: 'DRAFT', label: APPLICATION_LABELS.DRAFT },
+  { value: 'PENDING', label: APPLICATION_LABELS.PENDING },
+  { value: 'REVIEWED', label: APPLICATION_LABELS.REVIEWED },
+  { value: 'SHORTLISTED', label: APPLICATION_LABELS.SHORTLISTED },
+  { value: 'INTERVIEW', label: APPLICATION_LABELS.INTERVIEW },
+  { value: 'INTERVIEW_COMPLETED', label: APPLICATION_LABELS.INTERVIEW_COMPLETED },
+  { value: 'ACCEPTED', label: APPLICATION_LABELS.ACCEPTED },
+  { value: 'HIRED', label: APPLICATION_LABELS.HIRED },
+  { value: 'REJECTED', label: APPLICATION_LABELS.REJECTED },
+  { value: 'WITHDRAWN', label: APPLICATION_LABELS.WITHDRAWN },
 ];
 
-const STATUS_STYLES: Record<ApplicationStatus, string> = {
-  PENDING: 'border-amber-500/30 bg-amber-500/10 text-amber-500',
-  REVIEWED: 'border-sky-500/30 bg-sky-500/10 text-sky-500',
-  ACCEPTED: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-500',
-  REJECTED: 'border-red-500/30 bg-red-500/10 text-red-500',
-  WITHDRAWN: 'border-border bg-elevated text-subtle',
-};
+const STATUS_STYLES = STATUS_CHIP;
 
 const selectClass =
   'h-10 w-full rounded-lg border border-border bg-elevated px-3 text-sm text-foreground transition-colors hover:border-strong focus:outline-none focus:ring-2 focus:ring-accent/60';
@@ -145,13 +145,11 @@ function ApplicationCard({ application }: { application: JobApplication }) {
           )}
 
           <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-3 text-xs">
-            <span className="font-medium text-success">Applied</span>
+            <span className="font-medium text-success">Submitted</span>
             <span className="text-subtle" aria-hidden>
               →
             </span>
-            <span className={reviewed ? 'font-medium text-foreground' : 'text-subtle'}>
-              In review
-            </span>
+            <span className={reviewed ? 'font-medium text-foreground' : 'text-subtle'}>Viewed</span>
             <span className="text-subtle" aria-hidden>
               →
             </span>
@@ -163,15 +161,22 @@ function ApplicationCard({ application }: { application: JobApplication }) {
               )}
             >
               {application.status === 'ACCEPTED'
-                ? 'Accepted'
+                ? 'Offer'
                 : application.status === 'REJECTED'
-                  ? 'Not selected'
+                  ? 'Rejected'
                   : application.status === 'WITHDRAWN'
                     ? 'Withdrawn'
-                    : 'Decision'}
+                    : application.status === 'INTERVIEW'
+                      ? 'Interview'
+                      : application.status === 'SHORTLISTED'
+                        ? 'Shortlisted'
+                        : 'Decision'}
             </span>
 
             <span className="ml-auto flex items-center gap-3">
+              <Link href={`/applications/${application.id}`} className="font-medium text-accent hover:underline">
+                Details
+              </Link>
               {job && (
                 <Link
                   href={`/messages?to=${encodeURIComponent(job.company.username)}`}

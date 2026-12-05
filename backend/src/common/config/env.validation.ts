@@ -76,6 +76,14 @@ export function validateEnv(config: Record<string, unknown>): Record<string, unk
   }
 
   // --- Optional integrations --------------------------------------------
+  const googleId = read('GOOGLE_CLIENT_ID');
+  const googleSecret = read('GOOGLE_CLIENT_SECRET');
+  if ((googleId && !googleSecret) || (!googleId && googleSecret)) {
+    warnings.push('Set both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or leave both empty to use ICS invitations.');
+  } else if (!googleId) {
+    warnings.push('Google Calendar is not configured. Interview scheduling will offer an ICS file instead.');
+  }
+
   if (!read('AI_API_KEY')) {
     warnings.push(
       'AI_API_KEY is empty - the AI assistant will answer with a setup message instead of live AI replies.',

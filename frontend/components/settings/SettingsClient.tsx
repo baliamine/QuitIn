@@ -8,7 +8,7 @@ import { Input, Textarea } from '@/components/ui/Input';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { Modal } from '@/components/ui/Modal';
 import { useToast } from '@/components/ui/Toast';
-import { usersService, uploadService, authService } from '@/lib/services';
+import { usersService, uploadService, authService, calendarService } from '@/lib/services';
 import { PROFILE_IMAGE_ACCEPT, validateProfileImage } from '@/lib/imageUpload';
 import { dispatchProfileUpdated } from '@/lib/profileEvents';
 import { applyTheme, getTheme, THEME_CHANGE_EVENT, type Theme } from '@/lib/theme';
@@ -29,6 +29,47 @@ const TAB_LABELS: Record<SettingsTab, string> = {
 };
 
 const USERNAME_PATTERN = /^[a-z0-9._-]{3,30}$/;
+
+function CalendarConnect() {
+  const toast = useToast();
+  const [status, setStatus] = useState<{ configured: boolean; connected: boolean; email: string | null } | null>(null);
+
+  useEffect(() => {
+    calendarService.status().then(setStatus).catch(() => setStatus(null));
+    const flag = new URLSearchParams(window.location.search).get('calendar');
+    if (flag === 'connected') toast.success('Google Calendar connected');
+    if (flag === 'error') toast.error('Google Calendar was not connected. Interviews can still use an ICS file.');
+  }, [toast]);
+
+  return (
+    <Card>
+      <CardHeader title="Google Calendar" />
+      <p className="text-sm leading-relaxed text-muted">
+        {status?.connected
+          ? `Connected${status.email ? ` as ${status.email}` : ''}. A calendar event is stored only after Google returns an id.`
+          : status?.configured
+            ? 'Connect Google to add interviews to your calendar. If Google fails, download the ICS file from the interview.'
+            : 'Google Calendar is not configured on this server. Scheduled interviews still include an ICS invitation.'}
+      </p>
+      {status?.configured && !status.connected && (
+        <Button
+          className="mt-3"
+          size="sm"
+          onClick={() =>
+            void calendarService.start().then(
+              (res) => {
+                window.location.href = res.url;
+              },
+              (err: unknown) => toast.error(err instanceof Error ? err.message : 'Could not start Google Calendar'),
+            )
+          }
+        >
+          Connect Google Calendar
+        </Button>
+      )}
+    </Card>
+  );
+}
 
 export function SettingsClient() {
   const { user, refresh, logout } = useAuth();
@@ -62,6 +103,9 @@ export function SettingsClient() {
     industry: '',
     companySize: '',
     foundedYear: '',
+    culture: '',
+    benefits: '',
+    contactEmail: '',
   });
 
   const [privacy, setPrivacy] = useState<{
@@ -108,6 +152,9 @@ export function SettingsClient() {
       industry: full.profile?.industry ?? '',
       companySize: full.profile?.companySize ?? '',
       foundedYear: full.profile?.foundedYear ?? '',
+      culture: full.profile?.culture ?? '',
+      benefits: full.profile?.benefits ?? '',
+      contactEmail: full.profile?.contactEmail ?? '',
     });
     setPrivacy({
       visibility: full.profile?.visibility ?? 'PUBLIC',
@@ -166,6 +213,9 @@ export function SettingsClient() {
         payload.industry = form.industry || undefined;
         payload.companySize = form.companySize || undefined;
         payload.foundedYear = form.foundedYear || undefined;
+        payload.culture = form.culture || undefined;
+        payload.benefits = form.benefits || undefined;
+        payload.contactEmail = form.contactEmail || undefined;
       } else {
         payload.company = form.company || undefined;
         payload.skills = form.skills
@@ -529,6 +579,7 @@ export function SettingsClient() {
                 </div>
 
                 {isCompany ? (
+                  <>
                   <div className="grid gap-4 sm:grid-cols-3">
                     <Input
                       label="Industry"
@@ -549,6 +600,29 @@ export function SettingsClient() {
                       placeholder="2019"
                     />
                   </div>
+                  <>
+                    <Input
+                      label="Contact email"
+                      value={form.contactEmail}
+                      onChange={(e) => setForm({ ...form, contactEmail: e.target.value })}
+                      placeholder="hiring@company.com"
+                    />
+                    <Textarea
+                      label="Culture"
+                      rows={3}
+                      value={form.culture}
+                      onChange={(e) => setForm({ ...form, culture: e.target.value })}
+                      placeholder="How the team works"
+                    />
+                    <Textarea
+                      label="Benefits"
+                      rows={3}
+                      value={form.benefits}
+                      onChange={(e) => setForm({ ...form, benefits: e.target.value })}
+                      placeholder="What you offer employees"
+                    />
+                  </>
+                  </>
                 ) : (
                   <>
                     <Input
@@ -576,6 +650,8 @@ export function SettingsClient() {
             </Card>
 
             {isCompany ? (
+              <>
+              <CalendarConnect />
               <Card className="border-accent/20 bg-gradient-to-br from-accent/5 to-surface">
                 <CardHeader title="Company profile" />
                 <p className="text-sm leading-relaxed text-muted">
@@ -583,6 +659,7 @@ export function SettingsClient() {
                   industry, team size, founded year and open roles are shown to candidates.
                 </p>
               </Card>
+              </>
             ) : (
               <>
                 <ExperienceSection experiences={profile?.profile?.experiences ?? []} onChange={reloadProfile} />

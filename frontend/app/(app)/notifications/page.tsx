@@ -28,6 +28,9 @@ const ICONS: Record<Notification['type'], string> = {
   JOB_APPLICATION_REJECTED: '🚫',
   INTERVIEW_INVITATION: '🗓',
   JOB_OFFER: '📨',
+  INTERVIEW_RESPONSE: '✓',
+  INTERVIEW_UPDATED: '🗓',
+  INTERVIEW_CANCELLED: '✕',
 };
 
 export default function NotificationsPage() {
@@ -175,10 +178,13 @@ export default function NotificationsPage() {
                 notification.type === 'JOB_APPLICATION_ACCEPTED' ||
                 notification.type === 'JOB_APPLICATION_REJECTED' ||
                 notification.type === 'INTERVIEW_INVITATION' ||
+                notification.type === 'INTERVIEW_RESPONSE' ||
+                notification.type === 'INTERVIEW_UPDATED' ||
+                notification.type === 'INTERVIEW_CANCELLED' ||
                 notification.type === 'JOB_OFFER') &&
               notification.entityId
             ) {
-              href = `/jobs/${notification.entityId}`;
+              href = `/applications/${notification.entityId}`;
             }
             const pendingRequest =
               notification.type === 'FOLLOW_REQUEST'

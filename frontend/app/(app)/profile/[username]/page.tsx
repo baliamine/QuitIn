@@ -12,7 +12,8 @@ import { useToast } from '@/components/ui/Toast';
 import { PostCard } from '@/components/feed/PostCard';
 import { FollowButton } from '@/components/users/FollowButton';
 import { UserCard } from '@/components/users/UserCard';
-import { postsService, usersService } from '@/lib/services';
+import { postsService, recruitmentService, usersService } from '@/lib/services';
+import { OpenRoles } from '@/components/jobs/OpenRoles';
 import { useAuth } from '@/hooks/useAuth';
 import { formatMonthYear } from '@/lib/utils';
 import type { Post, User } from '@/types';
@@ -285,6 +286,23 @@ export default function ProfilePage() {
                 )}
               </div>
 
+              <OpenRoles username={profile.username} enabled={profile.role === 'COMPANY'} />
+              {me?.role === 'COMPANY' && profile.role === 'JOBSEEKER' && !isSelf && (
+                <Button
+                  className="mt-3"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() =>
+                    void recruitmentService.saveCandidate(profile.id).then(
+                      () => toast.success('Candidate saved'),
+                      (err: unknown) => toast.error(err instanceof Error ? err.message : 'Could not save this candidate'),
+                    )
+                  }
+                >
+                  Save candidate
+                </Button>
+              )}
+
               <div className="mt-4 flex flex-wrap gap-5 text-sm">
                 {isSelf ? (
                   <>
@@ -420,6 +438,10 @@ export default function ProfilePage() {
 
       <aside className="hidden lg:block">
         <div className="sticky top-20 space-y-4">
+          {profile.role === 'COMPANY' ? (
+            <CompanyFacts profile={profile} />
+          ) : (
+          <>
           <Card>
             <CardHeader title="Skills" />
             {profile.profile?.skills && profile.profile.skills.length > 0 ? (
@@ -473,6 +495,8 @@ export default function ProfilePage() {
               <p className="text-sm text-subtle">No education added yet.</p>
             )}
           </Card>
+          </>
+          )}
         </div>
       </aside>
     </div>
@@ -522,6 +546,10 @@ function AboutSection({ profile, isSelf }: { profile: User; isSelf: boolean }) {
         )}
       </Card>
 
+      {profile.role === 'COMPANY' ? (
+        <CompanyFacts profile={profile} />
+      ) : (
+      <>
       <Card>
         <CardHeader title="Skills" />
         {profile.profile?.skills && profile.profile.skills.length > 0 ? (
@@ -581,6 +609,50 @@ function AboutSection({ profile, isSelf }: { profile: User; isSelf: boolean }) {
           <p className="text-sm text-subtle">No education added yet.</p>
         )}
       </Card>
+      </>
+      )}
     </div>
+  );
+}
+
+function CompanyFacts({ profile }: { profile: User }) {
+  const facts = [
+    ['Industry', profile.profile?.industry],
+    ['Headquarters', profile.profile?.location],
+    ['Team size', profile.profile?.companySize],
+    ['Founded', profile.profile?.foundedYear],
+    ['Website', profile.profile?.website],
+    ['Contact', profile.profile?.contactEmail],
+  ].filter((item) => item[1]);
+  return (
+    <>
+      <Card>
+        <CardHeader title="Company" />
+        {facts.length === 0 ? (
+          <p className="text-sm text-subtle">Add industry, headquarters and team size in Settings.</p>
+        ) : (
+          <dl className="space-y-2 text-sm">
+            {facts.map(([label, value]) => (
+              <div key={label} className="flex justify-between gap-3">
+                <dt className="text-subtle">{label}</dt>
+                <dd className="text-right text-foreground">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </Card>
+      {profile.profile?.culture && (
+        <Card>
+          <CardHeader title="Culture" />
+          <p className="whitespace-pre-wrap text-sm text-foreground">{profile.profile.culture}</p>
+        </Card>
+      )}
+      {profile.profile?.benefits && (
+        <Card>
+          <CardHeader title="Benefits" />
+          <p className="whitespace-pre-wrap text-sm text-foreground">{profile.profile.benefits}</p>
+        </Card>
+      )}
+    </>
   );
 }

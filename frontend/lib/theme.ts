@@ -15,6 +15,7 @@ export function getTheme(): Theme {
  */
 export function applyTheme(theme: Theme) {
   document.documentElement.classList.toggle('light', theme === 'light');
+  document.documentElement.classList.toggle('dark', theme === 'dark');
   try {
     localStorage.setItem(THEME_STORAGE_KEY, theme);
   } catch {

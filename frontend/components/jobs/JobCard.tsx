@@ -3,13 +3,12 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { Avatar } from '@/components/ui/Avatar';
-import { Button, buttonClasses } from '@/components/ui/Button';
+import { buttonClasses } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Feedback';
-import { useToast } from '@/components/ui/Toast';
 import { useAuth } from '@/hooks/useAuth';
-import { jobsService } from '@/lib/services';
-import { cn, timeAgo } from '@/lib/utils';
-import type { ApplicationStatus, Job } from '@/types';
+import { APPLICATION_LABELS, STATUS_CHIP } from '@/lib/applicationStatus';
+import { timeAgo } from '@/lib/utils';
+import type { Job } from '@/types';
 
 export const JOB_TYPE_LABELS: Record<Job['type'], string> = {
   FULL_TIME: 'Full-time',
@@ -18,13 +17,7 @@ export const JOB_TYPE_LABELS: Record<Job['type'], string> = {
   INTERNSHIP: 'Internship',
 };
 
-export const APPLICATION_LABELS: Record<ApplicationStatus, string> = {
-  PENDING: 'Pending',
-  REVIEWED: 'Reviewed',
-  ACCEPTED: 'Accepted',
-  REJECTED: 'Rejected',
-  WITHDRAWN: 'Withdrawn',
-};
+export { APPLICATION_LABELS } from '@/lib/applicationStatus';
 
 export function salaryLabel(job: Job) {
   if (job.salaryMin == null && job.salaryMax == null) return null;
@@ -33,19 +26,11 @@ export function salaryLabel(job: Job) {
   return `Up to $${job.salaryMax}`;
 }
 
-const STATUS_STYLES: Record<ApplicationStatus, string> = {
-  PENDING: 'border-amber-500/30 bg-amber-500/10 text-amber-500',
-  REVIEWED: 'border-sky-500/30 bg-sky-500/10 text-sky-500',
-  ACCEPTED: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-500',
-  REJECTED: 'border-red-500/30 bg-red-500/10 text-red-500',
-  WITHDRAWN: 'border-border bg-elevated text-subtle',
-};
+const STATUS_STYLES = STATUS_CHIP;
 
-export function JobCard({ job, onApplied }: { job: Job; onApplied?: (jobId: string) => void }) {
+export function JobCard({ job }: { job: Job }) {
   const { user } = useAuth();
-  const toast = useToast();
   const [application, setApplication] = useState(job.myApplication ?? job.applications?.[0] ?? null);
-  const [applying, setApplying] = useState(false);
 
   useEffect(() => {
     setApplication(job.myApplication ?? job.applications?.[0] ?? null);
@@ -55,24 +40,12 @@ export function JobCard({ job, onApplied }: { job: Job; onApplied?: (jobId: stri
   const isOwner = user?.id === job.company.id;
   const companyName = job.company.profile?.company || `@${job.company.username}`;
   const salary = salaryLabel(job);
-  const hasApplied = Boolean(application && application.status !== 'WITHDRAWN');
-  const canApply = user?.role === 'JOBSEEKER' && job.status === 'OPEN' && !hasApplied;
   const industry = job.company.profile?.industry;
-
-  async function apply() {
-    if (!canApply || applying) return;
-    setApplying(true);
-    try {
-      const created = await jobsService.apply(job.id);
-      setApplication({ id: created.id, status: created.status });
-      toast.success(`Application submitted for ${job.title}`);
-      onApplied?.(job.id);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not submit application');
-    } finally {
-      setApplying(false);
-    }
-  }
+  const hasApplied = Boolean(
+    application && application.status !== 'WITHDRAWN' && application.status !== 'DRAFT',
+  );
+  const isDraft = application?.status === 'DRAFT';
+  const canApply = user?.role === 'JOBSEEKER' && job.status === 'OPEN' && !hasApplied;
 
   return (
     <article className="group rounded-xl border border-border bg-surface p-4 transition-colors hover:border-strong sm:p-5">
@@ -142,12 +115,12 @@ export function JobCard({ job, onApplied }: { job: Job; onApplied?: (jobId: stri
                 {isCompany && isOwner ? 'Manage role' : 'View role'}
               </Link>
               {canApply && (
-                <Button size="sm" onClick={() => void apply()} loading={applying}>
-                  Apply now
-                </Button>
+                <Link href={`/jobs/${job.id}/apply`} className={buttonClasses('primary', 'sm')}>
+                  {isDraft ? 'Continue application' : 'Apply'}
+                </Link>
               )}
               {!isCompany && hasApplied && (
-                <span className={cn('text-xs font-medium text-muted')}>In your applications</span>
+                <span className="text-xs font-medium text-muted">In your applications</span>
               )}
             </div>
           </div>

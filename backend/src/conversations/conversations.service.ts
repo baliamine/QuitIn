@@ -180,6 +180,7 @@ export class ConversationsService {
     const existing = await this.prisma.conversation.findFirst({
       where: {
         AND: [
+          { applicationId: null },
           { participants: { some: { userId: currentUserId, deletedAt: null } } },
           { participants: { some: { userId: targetId, deletedAt: null } } },
         ],

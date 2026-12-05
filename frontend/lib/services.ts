@@ -189,6 +189,7 @@ export const jobsService = {
     q?: string;
     location?: string;
     type?: JobType;
+    company?: string;
     sort?: 'newest' | 'oldest' | 'salary' | 'applicants';
     take?: number;
     skip?: number;
@@ -197,11 +198,14 @@ export const jobsService = {
     if (params?.q) qs.set('q', params.q);
     if (params?.location) qs.set('location', params.location);
     if (params?.type) qs.set('type', params.type);
+    if (params?.company) qs.set('company', params.company);
     if (params?.sort) qs.set('sort', params.sort);
     if (params?.take) qs.set('take', String(params.take));
     if (params?.skip) qs.set('skip', String(params.skip));
     const query = qs.toString();
-    return api.get<{ jobs: Job[] }>(`/jobs${query ? `?${query}` : ''}`);
+    return api.get<{ jobs: Job[]; total: number; take: number; skip: number }>(
+      `/jobs${query ? `?${query}` : ''}`,
+    );
   },
   get: (id: string) => api.get<Job>(`/jobs/${id}`),
   mine: () => api.get<{ jobs: Job[] }>('/jobs/me'),
@@ -213,6 +217,7 @@ export const jobsService = {
     type: JobType;
     salaryMin?: number;
     salaryMax?: number;
+    questions?: { prompt: string; required?: boolean }[];
   }) => api.post<Job>('/jobs', input),
   update: (
     id: string,
@@ -247,6 +252,264 @@ export const jobsService = {
     ),
   sendOffer: (jobId: string, applicationId: string, input: { message: string }) =>
     api.post<{ success: boolean }>(`/jobs/${jobId}/applications/${applicationId}/offer`, input),
+};
+
+export interface HomeDashboard {
+  firstName: string;
+  role: 'JOBSEEKER' | 'COMPANY';
+  activeApplications: number;
+  interviewsThisWeek: number;
+  unreadMessages: number;
+  draft: { applicationId: string; jobId: string; jobTitle: string; step: number } | null;
+  primaryAction: { href: string; label: string };
+  empty: boolean;
+  pipeline?: Record<string, number>;
+  openJobs?: number;
+  profileCompletion?: number;
+  upcoming?: {
+    id: string;
+    scheduledAt: string;
+    endsAt?: string | null;
+    timezone?: string;
+    format?: string;
+    response?: string;
+    meetingUrl?: string | null;
+    location?: string | null;
+    application: {
+      id: string;
+      job: { title: string; company: { username: string; profile: { company: string | null } | null } };
+      applicant: { username: string };
+    };
+  }[];
+  recent?: { id: string; status: ApplicationStatus; updatedAt: string; job: { title: string }; applicant: { username: string } }[];
+}
+
+export const applicationsService = {
+  dashboard: () => api.get<HomeDashboard>('/applications/dashboard'),
+  mine: (params?: { q?: string; status?: ApplicationStatus; take?: number; skip?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.q) qs.set('q', params.q);
+    if (params?.status) qs.set('status', params.status);
+    if (params?.take) qs.set('take', String(params.take));
+    if (params?.skip) qs.set('skip', String(params.skip));
+    const query = qs.toString();
+    return api.get<{ applications: JobApplication[]; total: number; take: number; skip: number }>(
+      `/applications/mine${query ? `?${query}` : ''}`,
+    );
+  },
+  saveDraft: (input: {
+    jobId: string;
+    step?: number;
+    coverLetter?: string;
+    documentId?: string;
+    answers?: { questionId: string; answer: string }[];
+  }) => api.post<Record<string, unknown>>('/applications/drafts', input),
+  get: (id: string) => api.get<Record<string, unknown>>(`/applications/${id}`),
+  submit: (id: string) => api.post<Record<string, unknown>>(`/applications/${id}/submit`),
+  review: (id: string, input: { rating?: number; note?: string }) =>
+    api.patch<Record<string, unknown>>(`/applications/${id}/review`, input),
+  messages: (id: string) =>
+    api.get<{ messages: { id: string; content: string; createdAt: string; sender: { username: string } }[] }>(
+      `/applications/${id}/messages`,
+    ),
+  postMessage: (id: string, input: { content: string; documentId?: string }) =>
+    api.post(`/applications/${id}/messages`, input),
+  bulk: (applicationIds: string[], status: ApplicationStatus) =>
+    api.post<{ results: { id: string; ok: boolean; message?: string }[] }>('/applications/bulk', {
+      applicationIds,
+      status,
+    }),
+  pipeline: (params?: { jobId?: string; q?: string; status?: ApplicationStatus; sort?: string; take?: number; skip?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.jobId) qs.set('jobId', params.jobId);
+    if (params?.q) qs.set('q', params.q);
+    if (params?.status) qs.set('status', params.status);
+    if (params?.sort) qs.set('sort', params.sort);
+    if (params?.take) qs.set('take', String(params.take));
+    if (params?.skip) qs.set('skip', String(params.skip));
+    const query = qs.toString();
+    return api.get<{
+      applications: {
+        id: string;
+        jobId: string;
+        status: ApplicationStatus;
+        rating: number | null;
+        createdAt: string;
+        updatedAt: string;
+        hasCv: boolean;
+        job: { id: string; title: string };
+        applicant: {
+          id: string;
+          username: string;
+          profile: { avatarUrl: string | null; headline: string | null } | null;
+        };
+      }[];
+      total: number;
+      counts: Record<string, number>;
+      jobs: { id: string; title: string; status: string }[];
+    }>(`/applications/pipeline${query ? `?${query}` : ''}`);
+  },
+  forJob: (
+    jobId: string,
+    params?: { q?: string; status?: ApplicationStatus; sort?: string; take?: number; skip?: number },
+  ) => {
+    const qs = new URLSearchParams();
+    if (params?.q) qs.set('q', params.q);
+    if (params?.status) qs.set('status', params.status);
+    if (params?.sort) qs.set('sort', params.sort);
+    if (params?.take) qs.set('take', String(params.take));
+    if (params?.skip) qs.set('skip', String(params.skip));
+    const query = qs.toString();
+    return api.get<{ applications: JobApplication[]; total: number }>(
+      `/jobs/${jobId}/applications${query ? `?${query}` : ''}`,
+    );
+  },
+};
+
+export const documentsService = {
+  cv: (file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    return api.post<{ id: string; name: string; mimeType: string; size: number }>(
+      '/documents/cv',
+      form,
+      true,
+    );
+  },
+  attachment: (file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    return api.post<{ id: string; name: string; mimeType: string; size: number }>(
+      '/documents/attachment',
+      form,
+      true,
+    );
+  },
+  signedUrl: (id: string) => api.get<{ url: string; expiresAt: string }>(`/documents/${id}/signed-url`),
+};
+
+export const interviewsService = {
+  list: () =>
+    api.get<{
+      upcoming: InterviewItem[];
+      past: InterviewItem[];
+      cancelled: InterviewItem[];
+    }>('/interviews'),
+  schedule: (input: {
+    applicationId: string;
+    message: string;
+    scheduledAt: string;
+    endsAt?: string;
+    timezone?: string;
+    format?: 'ONLINE' | 'ONSITE' | 'PHONE';
+    location?: string;
+    meetingUrl?: string;
+    instructions?: string;
+    durationMins?: number;
+  }) => api.post<{ interview: InterviewItem; calendar: CalendarSync }>('/interviews', input),
+  respond: (id: string, response: 'ACCEPTED' | 'DECLINED') =>
+    api.post(`/interviews/${id}/respond`, { response }),
+  cancel: (id: string) => api.post(`/interviews/${id}/cancel`, {}),
+  reschedule: (id: string, input: Record<string, unknown>) => api.patch(`/interviews/${id}`, input),
+  retryCalendar: (id: string) => api.post<{ calendar: CalendarSync }>(`/interviews/${id}/calendar`, {}),
+};
+
+export interface CalendarSync {
+  created: boolean;
+  provider: 'google' | 'ics';
+  eventId?: string;
+  error?: string;
+}
+
+export interface InterviewItem {
+  id: string;
+  scheduledAt: string;
+  endsAt?: string | null;
+  timezone: string;
+  format: 'ONLINE' | 'ONSITE' | 'PHONE';
+  location?: string | null;
+  meetingUrl?: string | null;
+  instructions?: string | null;
+  message: string;
+  status: 'SCHEDULED' | 'CANCELLED' | 'COMPLETED';
+  response: 'PENDING' | 'ACCEPTED' | 'DECLINED';
+  calendarEventId?: string | null;
+  application: {
+    id: string;
+    job: { title: string; company: { username: string; profile: { company: string | null } | null } };
+    applicant: { username: string; profile?: { headline: string | null } | null };
+  };
+}
+
+export const recruitmentService = {
+  analyzeCv: (documentId: string) =>
+    api.post<CvReport>('/recruitment/cv/analyze', { documentId }),
+  improveCv: (documentId: string, section: 'summary' | 'experience' | 'skills') =>
+    api.post<{ section: string; narrative: { available: boolean; text: string | null; error: string | null } }>(
+      '/recruitment/cv/improve',
+      { documentId, section },
+    ),
+  analyzeApplication: (id: string) => api.post<CvReport>(`/recruitment/applications/${id}/analyze`, {}),
+  matches: () =>
+    api.get<{
+      sourceReady: boolean;
+      jobs: {
+        id: string;
+        title: string;
+        location: string;
+        company: string;
+        score: number;
+        matched: string[];
+        missing: string[];
+        why: string;
+      }[];
+    }>('/recruitment/matches'),
+  rank: (jobId: string) =>
+    api.get<{
+      title: string;
+      advisory: string;
+      applicants: {
+        applicationId: string;
+        username: string;
+        headline: string | null;
+        status: ApplicationStatus;
+        score: number;
+        why: string;
+        matched: string[];
+        missing: string[];
+      }[];
+    }>(`/recruitment/jobs/${jobId}/rank`),
+  assist: (input: { task: string; jobId?: string; applicationId?: string; text?: string }) =>
+    api.post<{ narrative: { available: boolean; text: string | null; error: string | null }; counts?: Record<string, number> }>(
+      '/recruitment/assist',
+      input,
+    ),
+  savedJobs: () => api.get<{ jobs: Job[] }>('/recruitment/saved/jobs'),
+  saveJob: (jobId: string) => api.post(`/recruitment/saved/jobs/${jobId}`, {}),
+  unsaveJob: (jobId: string) => api.delete(`/recruitment/saved/jobs/${jobId}`),
+  savedCandidates: () =>
+    api.get<{
+      candidates: { id: string; username: string; profile: { avatarUrl: string | null; headline: string | null; location: string | null } | null }[];
+    }>('/recruitment/saved/candidates'),
+  saveCandidate: (candidateId: string) => api.post(`/recruitment/saved/candidates/${candidateId}`, {}),
+  unsaveCandidate: (candidateId: string) => api.delete(`/recruitment/saved/candidates/${candidateId}`),
+};
+
+export interface CvReport {
+  documentName: string;
+  readable: boolean;
+  signals: Record<string, boolean>;
+  missing: string[];
+  match: { score: number; matched: string[]; missing: string[]; basis: string } | null;
+  preview: string;
+  narrative: { available: boolean; text: string | null; error: string | null };
+  advisory?: string;
+}
+
+export const calendarService = {
+  status: () =>
+    api.get<{ configured: boolean; connected: boolean; email: string | null }>('/calendar/google/status'),
+  start: () => api.get<{ url: string }>('/calendar/google/start'),
 };
 
 export const conversationsService = {

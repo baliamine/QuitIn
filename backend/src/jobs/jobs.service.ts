@@ -7,14 +7,9 @@ import {
 import { ApplicationStatus, JobStatus, JobType, Prisma, UserRole } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
-import {
-  ApplyToJobDto,
-  CreateJobDto,
-  InterviewInvitationDto,
-  JobOfferDto,
-  UpdateApplicationDto,
-  UpdateJobDto,
-} from './dto/job.dto';
+import { MailQueueService } from '../mail/mail-queue.service';
+import { pageParams } from '../common/pagination';
+import { CreateJobDto, UpdateJobDto } from './dto/job.dto';
 
 const COMPANY_SELECT = {
   id: true,
@@ -27,18 +22,6 @@ const COMPANY_SELECT = {
       location: true,
       industry: true,
       companySize: true,
-    },
-  },
-} satisfies Prisma.UserSelect;
-
-const APPLICANT_SELECT = {
-  id: true,
-  username: true,
-  profile: {
-    select: {
-      avatarUrl: true,
-      headline: true,
-      location: true,
     },
   },
 } satisfies Prisma.UserSelect;
@@ -56,10 +39,20 @@ const jobSelect = (currentUserId: string) =>
     createdAt: true,
     updatedAt: true,
     company: { select: COMPANY_SELECT },
-    _count: { select: { applications: true } },
+    _count: {
+      select: {
+        applications: {
+          where: { status: { notIn: [ApplicationStatus.DRAFT, ApplicationStatus.WITHDRAWN] } },
+        },
+      },
+    },
+    screeningQuestions: {
+      orderBy: { position: 'asc' },
+      select: { id: true, prompt: true, required: true, position: true },
+    },
     applications: {
       where: { applicantId: currentUserId },
-      select: { id: true, status: true },
+      select: { id: true, status: true, currentStep: true },
       take: 1,
     },
   }) satisfies Prisma.JobSelect;
@@ -69,6 +62,7 @@ export class JobsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
+    private readonly mailQueue: MailQueueService,
   ) {}
 
   private async assertRole(userId: string, role: UserRole) {
@@ -128,7 +122,8 @@ export class JobsService {
     params: {
       q?: string;
       location?: string;
-      type?: JobType;
+      type?: string;
+      company?: string;
       sort?: string;
       take?: number | string;
       skip?: number | string;
@@ -136,10 +131,9 @@ export class JobsService {
   ) {
     const q = params.q?.trim();
     const location = params.location?.trim();
-    const parsedTake = Number(params.take);
-    const parsedSkip = Number(params.skip);
-    const take = Number.isFinite(parsedTake) && parsedTake > 0 ? Math.floor(parsedTake) : 20;
-    const skip = Number.isFinite(parsedSkip) && parsedSkip > 0 ? Math.floor(parsedSkip) : 0;
+    const company = params.company?.trim().toLowerCase();
+    const type = this.parseJobType(params.type);
+    const page = pageParams(params.take, params.skip);
     const sort = ['newest', 'oldest', 'salary', 'applicants'].includes(params.sort ?? '')
       ? (params.sort as 'newest' | 'oldest' | 'salary' | 'applicants')
       : 'newest';
@@ -170,17 +164,28 @@ export class JobsService {
           }
         : {}),
       ...(location ? { location: { contains: location, mode: 'insensitive' } } : {}),
-      ...(params.type ? { type: params.type } : {}),
+      ...(type ? { type } : {}),
+      ...(company ? { company: { username: company } } : {}),
     };
 
-    const jobs = await this.prisma.job.findMany({
-      where,
-      select: jobSelect(userId),
-      orderBy,
-      take: Math.min(take, 50),
-      skip,
-    });
-    return { jobs };
+    const [jobs, total] = await Promise.all([
+      this.prisma.job.findMany({
+        where,
+        select: jobSelect(userId),
+        orderBy,
+        ...page,
+      }),
+      this.prisma.job.count({ where }),
+    ]);
+    return { jobs, total, ...page };
+  }
+
+  private parseJobType(type?: string): JobType | undefined {
+    if (!type) return undefined;
+    if (!Object.values(JobType).includes(type as JobType)) {
+      throw new BadRequestException('Invalid job type');
+    }
+    return type as JobType;
   }
 
   async get(userId: string, jobId: string) {
@@ -195,30 +200,20 @@ export class JobsService {
     return job;
   }
 
-  async listMine(userId: string) {
+  async listMine(userId: string, take?: string, skip?: string) {
     await this.assertRole(userId, UserRole.COMPANY);
-    const jobs = await this.prisma.job.findMany({
-      where: { companyId: userId },
-      select: jobSelect(userId),
-      orderBy: { createdAt: 'desc' },
-    });
-    return { jobs };
-  }
-
-  async listMyApplications(userId: string) {
-    await this.assertRole(userId, UserRole.JOBSEEKER);
-    const applications = await this.prisma.jobApplication.findMany({
-      where: { applicantId: userId },
-      select: {
-        id: true,
-        status: true,
-        coverLetter: true,
-        createdAt: true,
-        job: { select: jobSelect(userId) },
-      },
-      orderBy: { createdAt: 'desc' },
-    });
-    return { applications };
+    const page = pageParams(take, skip, 50);
+    const where = { companyId: userId };
+    const [jobs, total] = await Promise.all([
+      this.prisma.job.findMany({
+        where,
+        select: jobSelect(userId),
+        orderBy: { createdAt: 'desc' },
+        ...page,
+      }),
+      this.prisma.job.count({ where }),
+    ]);
+    return { jobs, total, ...page };
   }
 
   async create(userId: string, dto: CreateJobDto) {
@@ -233,6 +228,17 @@ export class JobsService {
         type: dto.type,
         salaryMin: dto.salaryMin,
         salaryMax: dto.salaryMax,
+        ...(dto.questions?.length
+          ? {
+              screeningQuestions: {
+                create: dto.questions.map((question, index) => ({
+                  prompt: question.prompt.trim(),
+                  required: question.required !== false,
+                  position: index,
+                })),
+              },
+            }
+          : {}),
       },
     });
     return this.get(userId, job.id);
@@ -240,8 +246,12 @@ export class JobsService {
 
   async update(userId: string, jobId: string, dto: UpdateJobDto) {
     await this.assertOwner(userId, jobId);
-    const salaryMin = dto.salaryMin === undefined ? undefined : dto.salaryMin;
-    const salaryMax = dto.salaryMax === undefined ? undefined : dto.salaryMax;
+    const current = await this.prisma.job.findUnique({
+      where: { id: jobId },
+      select: { salaryMin: true, salaryMax: true },
+    });
+    const salaryMin = dto.salaryMin === undefined ? current?.salaryMin : dto.salaryMin;
+    const salaryMax = dto.salaryMax === undefined ? current?.salaryMax : dto.salaryMax;
     this.validateSalary(salaryMin, salaryMax);
 
     await this.prisma.job.update({
@@ -261,208 +271,41 @@ export class JobsService {
 
   async remove(userId: string, jobId: string) {
     await this.assertOwner(userId, jobId);
-    await this.prisma.job.delete({ where: { id: jobId } });
-    await this.notifications.removeJobNotifications(jobId);
-    return { success: true };
-  }
-
-  private async applicationForOwner(userId: string, jobId: string, applicationId: string) {
-    await this.assertOwner(userId, jobId);
     const job = await this.prisma.job.findUnique({
       where: { id: jobId },
       select: { title: true },
     });
-    if (!job) throw new NotFoundException('Job not found');
-    const application = await this.prisma.jobApplication.findFirst({
-      where: { id: applicationId, jobId },
-      select: {
-        id: true,
-        applicantId: true,
-        status: true,
-        applicant: { select: { username: true } },
-      },
-    });
-    if (!application) throw new NotFoundException('Application not found');
-    if (await this.isBlocked(userId, application.applicantId)) {
-      throw new ForbiddenException('You can no longer manage this application');
-    }
-    return { job, application };
-  }
-
-  private assertStatusTransition(from: ApplicationStatus, to: ApplicationStatus) {
-    const allowed: Record<ApplicationStatus, ApplicationStatus[]> = {
-      PENDING: [ApplicationStatus.REVIEWED, ApplicationStatus.ACCEPTED, ApplicationStatus.REJECTED],
-      REVIEWED: [ApplicationStatus.ACCEPTED, ApplicationStatus.REJECTED],
-      ACCEPTED: [],
-      REJECTED: [],
-      WITHDRAWN: [],
-    };
-    if (!allowed[from].includes(to)) {
-      throw new BadRequestException(`Cannot change an application from ${from} to ${to}`);
-    }
-  }
-
-  async listApplicants(userId: string, jobId: string, status?: ApplicationStatus) {
-    await this.assertOwner(userId, jobId);
-    const blocked = await this.blockedIds(userId);
-    const applications = await this.prisma.jobApplication.findMany({
+    const applicants = await this.prisma.jobApplication.findMany({
       where: {
         jobId,
-        ...(status ? { status } : {}),
-        ...(blocked.length ? { applicantId: { notIn: blocked } } : {}),
+        status: { notIn: [ApplicationStatus.DRAFT, ApplicationStatus.WITHDRAWN] },
       },
-      select: {
-        id: true,
-        coverLetter: true,
-        status: true,
-        createdAt: true,
-        applicant: { select: APPLICANT_SELECT },
-      },
-      orderBy: { createdAt: 'desc' },
+      select: { applicantId: true, applicant: { select: { email: true } } },
     });
-    return { applications };
-  }
-
-  async apply(userId: string, jobId: string, dto: ApplyToJobDto) {
-    await this.assertRole(userId, UserRole.JOBSEEKER);
-    const job = await this.prisma.job.findUnique({
-      where: { id: jobId },
-      select: { companyId: true, status: true, title: true },
-    });
-    if (!job || job.status !== JobStatus.OPEN) {
-      throw new NotFoundException('This job offer is not open');
+    await this.notifications.removeJobNotifications(jobId);
+    await this.prisma.job.delete({ where: { id: jobId } });
+    await Promise.all(
+      applicants.map((applicant) =>
+        this.notifications.create(applicant.applicantId, {
+          type: 'JOB_APPLICATION_UPDATE',
+          actorId: userId,
+          message: `removed the role ${job?.title ?? 'a job'}. Your application is closed.`,
+        }),
+      ),
+    );
+    const link = `${process.env.FRONTEND_URL || 'http://localhost:3000'}/jobs`;
+    for (const applicant of applicants) {
+      this.mailQueue.enqueue({
+        to: applicant.applicant.email,
+        subject: `Role closed: ${job?.title ?? 'a job'}`,
+        text: `The role ${job?.title ?? ''} was removed. Your application is closed.\n\n${link}`,
+        html: `<p>The role <strong>${escapeHtml(job?.title ?? 'a job')}</strong> was removed. Your application is closed.</p>`,
+      });
     }
-    if (job.companyId === userId) {
-      throw new BadRequestException('You cannot apply to your own job offer');
-    }
-    if (await this.isBlocked(userId, job.companyId)) {
-      throw new ForbiddenException('You cannot apply to this job offer');
-    }
-
-    const coverLetter = dto.coverLetter?.trim() || null;
-    const existing = await this.prisma.jobApplication.findUnique({
-      where: { jobId_applicantId: { jobId, applicantId: userId } },
-      select: { id: true, status: true },
-    });
-    if (existing && existing.status !== ApplicationStatus.WITHDRAWN) {
-      throw new BadRequestException('You already applied to this job offer');
-    }
-
-    const application = existing
-      ? await this.prisma.jobApplication.update({
-          where: { id: existing.id },
-          data: { status: ApplicationStatus.PENDING, coverLetter, createdAt: new Date() },
-        })
-      : await this.prisma.jobApplication.create({
-          data: { jobId, applicantId: userId, coverLetter },
-        });
-
-    await this.notifications.create(job.companyId, {
-      type: 'JOB_APPLICATION',
-      actorId: userId,
-      entityId: jobId,
-      message: `applied to ${job.title}`,
-    });
-    return application;
-  }
-
-  async withdraw(userId: string, jobId: string) {
-    const application = await this.prisma.jobApplication.findFirst({
-      where: { jobId, applicantId: userId },
-      select: { id: true, status: true, job: { select: { title: true, companyId: true } } },
-    });
-    if (!application || application.status === ApplicationStatus.WITHDRAWN) {
-      return { success: true };
-    }
-    await this.prisma.jobApplication.update({
-      where: { id: application.id },
-      data: { status: ApplicationStatus.WITHDRAWN },
-    });
-    // Previous application updates no longer describe a live application.
-    await this.notifications.removeWhere({
-      entityId: jobId,
-      OR: [
-        { userId: application.job.companyId, actorId: userId },
-        { userId, actorId: application.job.companyId },
-      ],
-    });
-    await this.notifications.create(application.job.companyId, {
-      type: 'JOB_APPLICATION_UPDATE',
-      actorId: userId,
-      entityId: jobId,
-      message: `withdrew their application for ${application.job.title}`,
-    });
     return { success: true };
   }
+}
 
-  async setApplicationStatus(
-    userId: string,
-    jobId: string,
-    applicationId: string,
-    dto: UpdateApplicationDto,
-  ) {
-    const { job, application } = await this.applicationForOwner(userId, jobId, applicationId);
-    this.assertStatusTransition(application.status, dto.status);
-
-    const updated = await this.prisma.jobApplication.update({
-      where: { id: applicationId },
-      data: { status: dto.status },
-    });
-    const type =
-      dto.status === ApplicationStatus.ACCEPTED
-        ? 'JOB_APPLICATION_ACCEPTED'
-        : dto.status === ApplicationStatus.REJECTED
-          ? 'JOB_APPLICATION_REJECTED'
-          : 'JOB_APPLICATION_UPDATE';
-    const verb = dto.status.toLowerCase();
-    await this.notifications.create(application.applicantId, {
-      type,
-      actorId: userId,
-      entityId: jobId,
-      message: `${verb} your application for ${job.title}`,
-    });
-    return updated;
-  }
-
-  async inviteToInterview(
-    userId: string,
-    jobId: string,
-    applicationId: string,
-    dto: InterviewInvitationDto,
-  ) {
-    const { job, application } = await this.applicationForOwner(userId, jobId, applicationId);
-    if (
-      application.status === ApplicationStatus.REJECTED ||
-      application.status === ApplicationStatus.WITHDRAWN
-    ) {
-      throw new BadRequestException('Cannot invite a rejected or withdrawn applicant');
-    }
-    const when = dto.scheduledAt
-      ? new Date(dto.scheduledAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })
-      : null;
-    await this.notifications.create(application.applicantId, {
-      type: 'INTERVIEW_INVITATION',
-      actorId: userId,
-      entityId: jobId,
-      message: `invited you to an interview for ${job.title}${when ? ` on ${when}` : ''}: ${dto.message}`,
-    });
-    return { success: true };
-  }
-
-  async sendOffer(userId: string, jobId: string, applicationId: string, dto: JobOfferDto) {
-    const { job, application } = await this.applicationForOwner(userId, jobId, applicationId);
-    if (
-      application.status === ApplicationStatus.REJECTED ||
-      application.status === ApplicationStatus.WITHDRAWN
-    ) {
-      throw new BadRequestException('Cannot send an offer to a rejected or withdrawn applicant');
-    }
-    await this.notifications.create(application.applicantId, {
-      type: 'JOB_OFFER',
-      actorId: userId,
-      entityId: jobId,
-      message: `sent you a job offer for ${job.title}: ${dto.message}`,
-    });
-    return { success: true };
-  }
+function escapeHtml(value: string) {
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }

@@ -13,8 +13,15 @@ import { AiModule } from './ai/ai.module';
 import { UploadModule } from './upload/upload.module';
 import { CallsModule } from './calls/calls.module';
 import { JobsModule } from './jobs/jobs.module';
+import { ApplicationsModule } from './applications/applications.module';
+import { DocumentsModule } from './documents/documents.module';
+import { InterviewsModule } from './interviews/interviews.module';
+import { CalendarModule } from './calendar/calendar.module';
+import { RecruitmentModule } from './recruitment/recruitment.module';
+import { MailModule } from './mail/mail.module';
 import { HealthModule } from './health/health.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
+import { RolesGuard } from './common/guards/roles.guard';
 import { validateEnv } from './common/config/env.validation';
 
 @Module({
@@ -31,11 +38,18 @@ import { validateEnv } from './common/config/env.validation';
     UploadModule,
     CallsModule,
     JobsModule,
+    ApplicationsModule,
+    DocumentsModule,
+    InterviewsModule,
+    CalendarModule,
+    RecruitmentModule,
+    MailModule,
     HealthModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_GUARD, useClass: RolesGuard },
   ],
 })
 export class AppModule {}

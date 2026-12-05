@@ -33,6 +33,34 @@ enum ApplicationStatus {
   ACCEPTED
   REJECTED
   WITHDRAWN
+  DRAFT
+  SHORTLISTED
+  INTERVIEW
+  INTERVIEW_COMPLETED
+  HIRED
+}
+
+enum InterviewFormat {
+  ONLINE
+  ONSITE
+  PHONE
+}
+
+enum InterviewResponse {
+  PENDING
+  ACCEPTED
+  DECLINED
+}
+
+enum DocumentKind {
+  CV
+  ATTACHMENT
+}
+
+enum InterviewStatus {
+  SCHEDULED
+  CANCELLED
+  COMPLETED
 }
 
 enum NotificationType {
@@ -52,6 +80,9 @@ enum NotificationType {
   JOB_APPLICATION_REJECTED
   INTERVIEW_INVITATION
   JOB_OFFER
+  INTERVIEW_RESPONSE
+  INTERVIEW_UPDATED
+  INTERVIEW_CANCELLED
 }
 
 enum ReactionType {
@@ -160,6 +191,14 @@ model User {
   meetingAttendance MeetingParticipant[]
   jobs            Job[]                   @relation("CompanyJobs")
   applications    JobApplication[]        @relation("JobApplicant")
+  documents       Document[]
+  interviewsCreated Interview[]           @relation("InterviewCreator")
+  savedJobs       SavedJob[]
+  savedCandidates SavedCandidate[]        @relation("SavedCandidateCompany")
+  savedByCompanies SavedCandidate[]       @relation("SavedCandidateTarget")
+  calendarConnection CalendarConnection?
+  applicationNotes ApplicationNote[]
+  statusChanges   ApplicationStatusHistory[]
 
   @@index([username])
   @@index([pendingEmail])
@@ -178,6 +217,10 @@ model Profile {
   industry            String?
   companySize         String?             @map("company_size")
   foundedYear         String?             @map("founded_year")
+  coverUrl            String?             @map("cover_url")
+  culture             String?
+  benefits            String?
+  contactEmail        String?             @map("contact_email")
   visibility          ProfileVisibility   @default(PUBLIC)
   messagingPermission MessagingPermission @default(EVERYONE)
   createdAt           DateTime            @default(now()) @map("created_at")
@@ -412,8 +455,11 @@ model Conversation {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
+  applicationId String?   @unique @map("application_id")
+
   participants ConversationParticipant[]
   messages     Message[]
+  application  JobApplication? @relation(fields: [applicationId], references: [id], onDelete: Cascade)
 
   @@map("conversations")
 }
@@ -507,12 +553,29 @@ model Job {
   createdAt   DateTime  @default(now()) @map("created_at")
   updatedAt   DateTime  @updatedAt @map("updated_at")
 
-  company      User             @relation("CompanyJobs", fields: [companyId], references: [id], onDelete: Cascade)
-  applications JobApplication[]
+  company            User                 @relation("CompanyJobs", fields: [companyId], references: [id], onDelete: Cascade)
+  applications       JobApplication[]
+  screeningQuestions ScreeningQuestion[]
+  savedBy            SavedJob[]
 
   @@index([companyId])
   @@index([status, createdAt])
   @@map("jobs")
+}
+
+model ScreeningQuestion {
+  id        String   @id @default(cuid())
+  jobId     String   @map("job_id")
+  prompt    String
+  required  Boolean  @default(true)
+  position  Int      @default(0)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  job     Job                @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  answers ScreeningAnswer[]
+
+  @@index([jobId, position])
+  @@map("screening_questions")
 }
 
 model JobApplication {
@@ -521,16 +584,161 @@ model JobApplication {
   applicantId String            @map("applicant_id")
   coverLetter String?           @map("cover_letter")
   status      ApplicationStatus @default(PENDING)
+  currentStep Int               @default(0) @map("current_step")
+  rating      Int?
   createdAt   DateTime          @default(now()) @map("created_at")
   updatedAt   DateTime          @updatedAt @map("updated_at")
 
-  job       Job  @relation(fields: [jobId], references: [id], onDelete: Cascade)
-  applicant User @relation("JobApplicant", fields: [applicantId], references: [id], onDelete: Cascade)
+  job              Job                        @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  applicant        User                       @relation("JobApplicant", fields: [applicantId], references: [id], onDelete: Cascade)
+  history          ApplicationStatusHistory[]
+  notes            ApplicationNote[]
+  documents        Document[]
+  interviews       Interview[]
+  screeningAnswers ScreeningAnswer[]
+  conversation     Conversation?
 
+  // One application row per candidate and job, including drafts.
   @@unique([jobId, applicantId])
-  @@index([applicantId])
+  @@index([applicantId, status])
   @@index([jobId, status])
+  @@index([status, updatedAt])
   @@map("job_applications")
+}
+
+model ApplicationStatusHistory {
+  id            String             @id @default(cuid())
+  applicationId String             @map("application_id")
+  fromStatus    ApplicationStatus? @map("from_status")
+  toStatus      ApplicationStatus  @map("to_status")
+  actorId       String?            @map("actor_id")
+  note          String?
+  createdAt     DateTime           @default(now()) @map("created_at")
+
+  application JobApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  actor       User?          @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([applicationId, createdAt])
+  @@index([actorId])
+  @@map("application_status_history")
+}
+
+model ApplicationNote {
+  id            String   @id @default(cuid())
+  applicationId String   @map("application_id")
+  authorId      String   @map("author_id")
+  body          String
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  application JobApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  author      User           @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([applicationId, createdAt])
+  @@map("application_notes")
+}
+
+model ScreeningAnswer {
+  id            String   @id @default(cuid())
+  applicationId String   @map("application_id")
+  questionId    String   @map("question_id")
+  answer        String
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  application JobApplication   @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  question    ScreeningQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@unique([applicationId, questionId])
+  @@index([questionId])
+  @@map("screening_answers")
+}
+
+model Document {
+  id            String       @id @default(cuid())
+  ownerId       String       @map("owner_id")
+  applicationId String?      @map("application_id")
+  kind          DocumentKind
+  storageKey    String       @map("storage_key")
+  name          String
+  mimeType      String       @map("mime_type")
+  size          Int
+  createdAt     DateTime     @default(now()) @map("created_at")
+
+  owner       User            @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  application JobApplication? @relation(fields: [applicationId], references: [id], onDelete: SetNull)
+
+  @@index([ownerId])
+  @@index([applicationId])
+  @@map("documents")
+}
+
+model Interview {
+  id            String          @id @default(cuid())
+  applicationId String          @map("application_id")
+  createdById   String          @map("created_by_id")
+  scheduledAt      DateTime          @map("scheduled_at")
+  endsAt           DateTime?         @map("ends_at")
+  durationMins     Int               @default(30) @map("duration_mins")
+  timezone         String            @default("UTC")
+  format           InterviewFormat   @default(ONLINE)
+  location         String?
+  meetingUrl       String?           @map("meeting_url")
+  instructions     String?
+  message          String
+  status           InterviewStatus   @default(SCHEDULED)
+  response         InterviewResponse @default(PENDING)
+  calendarEventId  String?           @map("calendar_event_id")
+  calendarProvider String?           @map("calendar_provider")
+  createdAt        DateTime          @default(now()) @map("created_at")
+
+  application JobApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  createdBy   User           @relation("InterviewCreator", fields: [createdById], references: [id], onDelete: Cascade)
+
+  @@index([applicationId, scheduledAt])
+  @@index([scheduledAt])
+  @@index([createdById])
+  @@map("interviews")
+}
+
+model SavedJob {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  jobId     String   @map("job_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  job  Job  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, jobId])
+  @@index([userId, createdAt])
+  @@map("saved_jobs")
+}
+
+model SavedCandidate {
+  id          String   @id @default(cuid())
+  companyId   String   @map("company_id")
+  candidateId String   @map("candidate_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  company   User @relation("SavedCandidateCompany", fields: [companyId], references: [id], onDelete: Cascade)
+  candidate User @relation("SavedCandidateTarget", fields: [candidateId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, candidateId])
+  @@index([companyId, createdAt])
+  @@map("saved_candidates")
+}
+
+model CalendarConnection {
+  id           String   @id @default(cuid())
+  userId       String   @unique @map("user_id")
+  refreshToken String   @map("refresh_token")
+  email        String?
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("calendar_connections")
 }
 
 model Notification {

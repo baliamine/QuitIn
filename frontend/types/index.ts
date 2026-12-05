@@ -1,7 +1,17 @@
 export type UserRole = 'JOBSEEKER' | 'COMPANY';
 export type JobType = 'FULL_TIME' | 'PART_TIME' | 'CONTRACT' | 'INTERNSHIP';
 export type JobStatus = 'OPEN' | 'CLOSED';
-export type ApplicationStatus = 'PENDING' | 'REVIEWED' | 'ACCEPTED' | 'REJECTED' | 'WITHDRAWN';
+export type ApplicationStatus =
+  | 'DRAFT'
+  | 'PENDING'
+  | 'REVIEWED'
+  | 'SHORTLISTED'
+  | 'INTERVIEW'
+  | 'INTERVIEW_COMPLETED'
+  | 'ACCEPTED'
+  | 'HIRED'
+  | 'REJECTED'
+  | 'WITHDRAWN';
 
 export interface JobCompany {
   id: string;
@@ -30,17 +40,30 @@ export interface Job {
   createdAt: string;
   updatedAt?: string;
   _count?: { applications: number };
-  applications?: { id: string; status: ApplicationStatus }[];
-  myApplication?: { id: string; status: ApplicationStatus } | null;
+  screeningQuestions?: ScreeningQuestion[];
+  applications?: { id: string; status: ApplicationStatus; currentStep?: number }[];
+  myApplication?: { id: string; status: ApplicationStatus; currentStep?: number } | null;
+}
+
+export interface ScreeningQuestion {
+  id: string;
+  prompt: string;
+  required: boolean;
+  position: number;
 }
 
 export interface JobApplication {
   id: string;
   status: ApplicationStatus;
   coverLetter: string | null;
+  currentStep?: number;
+  rating?: number | null;
   createdAt: string;
+  updatedAt?: string;
   job?: Job;
   applicant?: User;
+  documents?: { id: string; kind: string; name: string; mimeType: string; size: number }[];
+  timeline?: { id: string; at: string; kind: string; label: string; detail?: string | null }[];
 }
 
 export type ProfileVisibility = 'PUBLIC' | 'PRIVATE';
@@ -77,6 +100,10 @@ export interface Profile {
   industry?: string | null;
   companySize?: string | null;
   foundedYear?: string | null;
+  coverUrl?: string | null;
+  culture?: string | null;
+  benefits?: string | null;
+  contactEmail?: string | null;
   visibility?: ProfileVisibility;
   messagingPermission?: MessagingPermission;
   skills?: Skill[];
@@ -228,7 +255,10 @@ export type NotificationType =
   | 'JOB_APPLICATION_ACCEPTED'
   | 'JOB_APPLICATION_REJECTED'
   | 'INTERVIEW_INVITATION'
-  | 'JOB_OFFER';
+  | 'JOB_OFFER'
+  | 'INTERVIEW_RESPONSE'
+  | 'INTERVIEW_UPDATED'
+  | 'INTERVIEW_CANCELLED';
 
 export interface Notification {
   id: string;
