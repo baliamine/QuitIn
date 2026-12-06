@@ -146,7 +146,7 @@ export function ApplyWizard({ jobId }: { jobId: string }) {
     }
   }
 
-  function useTemplate(body: string) {
+  function applyTemplate(body: string) {
     setLetter((current) => (current.trim() ? `${current.trim()}\n\n${body}` : body));
   }
 
@@ -327,7 +327,7 @@ export function ApplyWizard({ jobId }: { jobId: string }) {
             </div>
             <div className="flex flex-wrap gap-2">
               {TEMPLATES.map((template) => (
-                <Button key={template.label} type="button" size="sm" variant="ghost" onClick={() => useTemplate(template.body)}>
+                <Button key={template.label} type="button" size="sm" variant="ghost" onClick={() => applyTemplate(template.body)}>
                   {template.label}
                 </Button>
               ))}
