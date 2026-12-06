@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Button, buttonClasses } from '@/components/ui/Button';
 import { EmptyState, Skeleton } from '@/components/ui/Feedback';
+import { StatusBadge } from '@/components/ui/StatusBadge';
 import { useToast } from '@/components/ui/Toast';
 import { useAuth } from '@/hooks/useAuth';
 import { interviewsService, type InterviewItem } from '@/lib/services';
@@ -90,9 +91,12 @@ export default function InterviewsPage() {
                   <p className="mt-2 text-sm text-foreground">
                     {start.toLocaleString()} {end ? `– ${end.toLocaleTimeString()}` : ''}
                   </p>
-                  <p className="text-xs text-subtle">
-                    {item.format} · {item.timezone} · Candidate response: {item.response}
-                  </p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <StatusBadge kind="interview" status={item.status} />
+                    <StatusBadge kind="response" status={item.response} />
+                    <span className="status-viewed rounded-full px-2.5 py-0.5 text-xs font-semibold">{item.format}</span>
+                  </div>
+                  <p className="mt-1 text-xs text-subtle">{item.timezone}</p>
                   {item.meetingUrl && (
                     <a href={item.meetingUrl} className="mt-1 block text-sm text-foreground underline">
                       Meeting link

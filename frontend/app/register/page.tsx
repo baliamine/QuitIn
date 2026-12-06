@@ -5,10 +5,7 @@ export const metadata = { title: 'Create account · QUITIN' };
 
 export default function RegisterPage() {
   return (
-    <AuthShell
-      title="Join QUITIN"
-      subtitle="Create your professional profile in less than a minute."
-    >
+    <AuthShell screen="register">
       <RegisterForm />
     </AuthShell>
   );

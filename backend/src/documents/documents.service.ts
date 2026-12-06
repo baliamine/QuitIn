@@ -126,7 +126,7 @@ export class DocumentsService {
     return {
       name: document.name,
       mimeType: document.mimeType,
-      text: extractDocumentText(buffer, document.mimeType),
+      text: await extractDocumentText(buffer, document.mimeType),
     };
   }
 

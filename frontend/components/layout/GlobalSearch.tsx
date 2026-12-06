@@ -1,9 +1,11 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import { applicationsService, jobsService, postsService, usersService } from '@/lib/services';
+import { IconSearch } from '@/components/layout/icons';
+import { useLocale } from '@/components/i18n/LocaleProvider';
 import { cn } from '@/lib/utils';
 
 type Hit = { href: string; label: string; detail: string; group: string };
@@ -13,6 +15,7 @@ const RECENT_KEY = 'quitin-recent-search';
 export function GlobalSearch() {
   const router = useRouter();
   const { user } = useAuth();
+  const { t } = useLocale();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(false);
@@ -20,23 +23,34 @@ export function GlobalSearch() {
   const [error, setError] = useState<string | null>(null);
   const [settledQuery, setSettledQuery] = useState('');
   const [recent, setRecent] = useState<string[]>([]);
+  const [active, setActive] = useState(0);
+  const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  const tokens = useMemo(() => query.trim().split(/\s+/).filter(Boolean), [query]);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
+        inputRef.current?.focus();
         setOpen(true);
       }
-      if (event.key === 'Escape') setOpen(false);
     }
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, []);
 
   useEffect(() => {
+    function onPointer(event: MouseEvent) {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    }
+    document.addEventListener('mousedown', onPointer);
+    return () => document.removeEventListener('mousedown', onPointer);
+  }, []);
+
+  useEffect(() => {
     if (!open) return;
-    inputRef.current?.focus();
     try {
       setRecent(JSON.parse(localStorage.getItem(RECENT_KEY) || '[]') as string[]);
     } catch {
@@ -46,45 +60,49 @@ export function GlobalSearch() {
 
   useEffect(() => {
     const q = query.trim();
-    if (!open || q.length < 2) {
+    if (!open || q.length < 1) {
       setHits([]);
       setError(null);
       setSettledQuery('');
+      setLoading(false);
       return;
     }
     const timer = window.setTimeout(() => {
       setLoading(true);
       const company = user?.role === 'COMPANY';
       Promise.all([
-        usersService.search(q, 5, company ? 'JOBSEEKER' : undefined).catch(() => ({ users: [] })),
-        jobsService.list({ q, take: 5 }).catch(() => ({ jobs: [] })),
+        usersService.search(q, 6, company ? 'JOBSEEKER' : undefined).catch(() => ({ users: [] })),
+        jobsService.list({ q, take: 6 }).catch(() => ({ jobs: [] })),
         postsService.search(q).catch(() => ({ posts: [] })),
         company
-          ? applicationsService.pipeline({ q, take: 5 }).catch(() => ({ applications: [] }))
-          : applicationsService.mine({ q, take: 5 }).catch(() => ({ applications: [] })),
+          ? applicationsService.pipeline({ q, take: 4 }).catch(() => ({ applications: [] }))
+          : applicationsService.mine({ q, take: 4 }).catch(() => ({ applications: [] })),
       ])
         .then(([people, jobs, posts, applications]) => {
           const next: Hit[] = [];
           for (const person of people.users) {
+            const skills = person.profile?.skills?.map((skill) => skill.name).slice(0, 3).join(', ');
             next.push({
               href: `/profile/${person.username}`,
-              label: `@${person.username}`,
-              detail: person.profile?.headline || (person.role === 'COMPANY' ? 'Company' : 'Person'),
-              group: company ? 'Candidates' : 'People',
+              label: person.profile?.headline || `@${person.username}`,
+              detail: [person.role === 'COMPANY' ? 'Company' : 'Person', `@${person.username}`, person.profile?.location, skills]
+                .filter(Boolean)
+                .join(' · '),
+              group: company || q.startsWith('@') ? 'People' : person.role === 'COMPANY' ? 'Companies' : 'People',
             });
           }
           for (const job of jobs.jobs) {
             next.push({
               href: `/jobs/${job.id}`,
               label: job.title,
-              detail: job.company.profile?.company || `@${job.company.username}`,
+              detail: [job.company.profile?.company || `@${job.company.username}`, job.location].filter(Boolean).join(' · '),
               group: 'Jobs',
             });
           }
-          for (const post of posts.posts.slice(0, 4)) {
+          for (const post of posts.posts.slice(0, 3)) {
             next.push({
               href: `/post/${post.id}`,
-              label: post.content.replace(/\s+/g, ' ').slice(0, 80) || 'Post',
+              label: post.content.replace(/\s+/g, ' ').slice(0, 90) || 'Post',
               detail: post.author ? `@${post.author.username}` : 'Post',
               group: 'Posts',
             });
@@ -102,31 +120,64 @@ export function GlobalSearch() {
               group: 'Applications',
             });
           }
+          next.sort((a, b) => rank(b, q) - rank(a, q));
           setHits(next);
-          setError(next.length ? null : null);
+          setActive(0);
+          setError(null);
         })
         .catch(() => setError('Search is unavailable right now.'))
         .finally(() => {
           setLoading(false);
           setSettledQuery(q);
         });
-    }, 250);
+    }, 180);
     return () => window.clearTimeout(timer);
   }, [open, query, user?.role]);
 
+  function remember(q: string) {
+    const next = [q, ...recent.filter((item) => item.toLowerCase() !== q.toLowerCase())].slice(0, 6);
+    setRecent(next);
+    try {
+      localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+    } catch {
+      // Recent searches are optional.
+    }
+  }
+
   function go(href: string) {
     const q = query.trim();
-    if (q) {
-      const next = [q, ...recent.filter((item) => item !== q)].slice(0, 5);
-      try {
-        localStorage.setItem(RECENT_KEY, JSON.stringify(next));
-      } catch {
-        // Recent searches are optional.
-      }
-    }
+    if (q) remember(q);
     setOpen(false);
     setQuery('');
     router.push(href);
+  }
+
+  function seeAll() {
+    const q = query.trim();
+    if (!q) return;
+    go(`/search?q=${encodeURIComponent(q)}`);
+  }
+
+  function onKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+    if (event.key === 'Escape') {
+      setOpen(false);
+      inputRef.current?.blur();
+      return;
+    }
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      setOpen(true);
+      setActive((index) => Math.min(index + 1, Math.max(hits.length - 1, 0)));
+    }
+    if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      setActive((index) => Math.max(index - 1, 0));
+    }
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      if (hits[active]) go(hits[active].href);
+      else seeAll();
+    }
   }
 
   const groups = hits.reduce<Record<string, Hit[]>>((acc, hit) => {
@@ -134,72 +185,143 @@ export function GlobalSearch() {
     acc[hit.group].push(hit);
     return acc;
   }, {});
+  const flat = Object.values(groups).flat();
+  const showRecent = open && query.trim().length === 0;
 
   return (
-    <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg border border-border bg-elevated px-3 text-left text-sm text-subtle hover:border-strong"
-      >
-        <span aria-hidden>⌕</span>
-        <span className="truncate">Search QUITIN</span>
-        <kbd className="ml-auto hidden rounded border border-border px-1.5 text-[10px] sm:inline">Ctrl K</kbd>
-      </button>
+    <div ref={rootRef} className="relative min-w-0 flex-1">
+      <IconSearch className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-subtle" />
+      <input
+        ref={inputRef}
+        type="search"
+        value={query}
+        role="combobox"
+        aria-expanded={open}
+        aria-controls="navbar-search-results"
+        aria-autocomplete="list"
+        aria-label="Search QUITIN"
+        placeholder={t.nav.searchPlaceholder}
+        autoComplete="off"
+        spellCheck={false}
+        onChange={(event) => {
+          setQuery(event.target.value);
+          setOpen(true);
+        }}
+        onFocus={() => setOpen(true)}
+        onKeyDown={onKeyDown}
+        className="h-9 w-full cursor-text rounded-lg border border-border bg-elevated pl-9 pr-3 text-sm text-foreground caret-foreground outline-none placeholder:text-subtle hover:cursor-text hover:border-strong focus:border-accent focus:ring-2 focus:ring-accent/40 sm:pr-16 [&::-webkit-search-cancel-button]:cursor-text"
+      />
+      {!query && (
+        <kbd className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 rounded border border-border px-1.5 text-[10px] text-subtle sm:inline">
+          Ctrl K
+        </kbd>
+      )}
       {open && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 px-4 pt-[12vh]">
-          <button type="button" className="absolute inset-0" aria-label="Close search" onClick={() => setOpen(false)} />
-          <div className="relative w-full max-w-xl rounded-xl border border-border bg-surface shadow-[var(--shadow)]">
-            <input
-              ref={inputRef}
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Jobs, people, posts, applications"
-              aria-label="Search"
-              className="h-12 w-full rounded-t-xl bg-transparent px-4 text-sm text-foreground outline-none"
-            />
-            <div className="max-h-80 overflow-y-auto border-t border-border p-2">
-              {loading && <p className="px-2 py-3 text-sm text-muted">Searching…</p>}
-              {error && <p className="px-2 py-3 text-sm text-danger">{error}</p>}
-              {!loading && query.trim().length < 2 && (
-                <div className="space-y-1">
-                  <p className="px-2 py-1 text-xs text-subtle">Recent searches</p>
-                  {recent.length === 0 && <p className="px-2 py-2 text-sm text-muted">Type at least two characters.</p>}
-                  {recent.map((item) => (
-                    <button
-                      key={item}
-                      type="button"
-                      className="block w-full rounded-lg px-2 py-1.5 text-left text-sm hover:bg-elevated"
-                      onClick={() => setQuery(item)}
-                    >
-                      {item}
-                    </button>
-                  ))}
-                </div>
-              )}
-              {!loading && query.trim().length >= 2 && settledQuery === query.trim() && hits.length === 0 && !error && (
-                <p className="px-2 py-3 text-sm text-muted">No matches for “{query.trim()}”.</p>
-              )}
-              {Object.entries(groups).map(([group, items]) => (
-                <div key={group} className="mb-2">
-                  <p className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-subtle">{group}</p>
-                  {items.map((item) => (
-                    <button
-                      key={item.href + item.label}
-                      type="button"
-                      onClick={() => go(item.href)}
-                      className={cn('block w-full rounded-lg px-2 py-1.5 text-left hover:bg-elevated')}
-                    >
-                      <span className="block text-sm text-foreground">{item.label}</span>
-                      <span className="block text-xs text-muted">{item.detail}</span>
-                    </button>
-                  ))}
-                </div>
+        <div
+          id="navbar-search-results"
+          role="listbox"
+          className="absolute left-0 right-0 top-[calc(100%+0.4rem)] z-50 max-h-[min(24rem,70vh)] overflow-y-auto rounded-xl border border-border bg-surface p-2 shadow-[var(--shadow)]"
+          onMouseDown={(event) => event.preventDefault()}
+        >
+          {showRecent && (
+            <div className="space-y-1">
+              <p className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-subtle">
+                {recent.length ? 'Recent' : 'Try'}
+              </p>
+              {(recent.length ? recent : ['React', 'Tunis', 'Internship']).map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  className="block w-full cursor-text rounded-lg px-2 py-1.5 text-left text-sm text-foreground hover:bg-elevated"
+                  onClick={() => {
+                    setQuery(item);
+                    inputRef.current?.focus();
+                  }}
+                >
+                  {item}
+                </button>
               ))}
+              <p className="px-2 pt-1 text-xs text-subtle">Type a skill, a city, or a name. Words can be in any order.</p>
             </div>
-          </div>
+          )}
+          {loading && query.trim() && <p className="px-2 py-3 text-sm text-muted">Searching…</p>}
+          {error && <p className="px-2 py-3 text-sm text-danger">{error}</p>}
+          {!loading && query.trim().length > 0 && settledQuery === query.trim() && hits.length === 0 && !error && (
+            <p className="px-2 py-3 text-sm text-muted">No matches for “{query.trim()}”.</p>
+          )}
+          {Object.entries(groups).map(([group, items]) => (
+            <div key={group} className="mb-1">
+              <p className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-subtle">{group}</p>
+              {items.map((item) => {
+                const index = flat.indexOf(item);
+                return (
+                  <button
+                    key={item.href + item.label}
+                    type="button"
+                    role="option"
+                    aria-selected={index === active}
+                    onMouseEnter={() => setActive(index)}
+                    onClick={() => go(item.href)}
+                    className={cn(
+                      'block w-full rounded-lg px-2 py-1.5 text-left',
+                      index === active ? 'bg-elevated' : 'hover:bg-elevated',
+                    )}
+                  >
+                    <span className="block truncate text-sm text-foreground">{highlight(item.label, tokens)}</span>
+                    <span className="block truncate text-xs text-muted">{highlight(item.detail, tokens)}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+          {query.trim() && (
+            <button
+              type="button"
+              onClick={seeAll}
+              className="mt-1 w-full rounded-lg px-2 py-2 text-left text-sm font-medium text-foreground hover:bg-elevated"
+            >
+              See all results for “{query.trim()}”
+            </button>
+          )}
         </div>
       )}
-    </>
+    </div>
   );
+}
+
+function rank(hit: Hit, query: string) {
+  const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const label = hit.label.toLowerCase();
+  const detail = hit.detail.toLowerCase();
+  let score = 0;
+  for (const token of tokens) {
+    const word = token.replace(/^@/, '');
+    if (!word) continue;
+    if (label === word || label === `@${word}`) score += 12;
+    else if (label.startsWith(word) || label.startsWith(`@${word}`)) score += 8;
+    else if (label.includes(word)) score += 4;
+    if (detail.includes(word)) score += 2;
+  }
+  if (query.trim().startsWith('@') && hit.group === 'People') score += 3;
+  return score;
+}
+
+function highlight(text: string, tokens: string[]) {
+  const words = tokens.map((token) => token.replace(/^@/, '')).filter((token) => token.length > 0);
+  if (!words.length) return text;
+  const pattern = new RegExp(`(${words.map(escapeRegExp).join('|')})`, 'ig');
+  const parts = text.split(pattern);
+  return parts.map((part, index) =>
+    words.some((word) => part.toLowerCase() === word.toLowerCase()) ? (
+      <mark key={index} className="bg-transparent font-semibold text-[var(--lavender-fg)]">
+        {part}
+      </mark>
+    ) : (
+      <span key={index}>{part}</span>
+    ),
+  );
+}
+
+function escapeRegExp(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }

@@ -608,36 +608,125 @@ export class AiService {
     return { assistantMessage, conversationId };
   }
 
-  /** One-shot completion for recruitment analysis. Does not store a chat. */
+  /** One-shot completion. Tries the configured Gemini model, then another free Gemini model, then Grok. */
   async completePrompt(system: string, user: string): Promise<string> {
-    const { baseUrl, apiKey, model, timeoutMs } = this.providerConfig();
-    if (!apiKey) {
+    return (await this.completeWithFallback(system, user)).text;
+  }
+
+  /** Same fallback chain, plus the provider name so the CV report can say who wrote the notes. */
+  async completeRecruitment(
+    system: string,
+    user: string,
+    json = false,
+  ): Promise<{ text: string; provider: string }> {
+    return this.completeWithFallback(system, user, json);
+  }
+
+  private freeProviders(): { name: string; baseUrl: string; apiKey: string; model: string; timeoutMs: number }[] {
+    const configured = this.providerConfig();
+    const attempts: { name: string; baseUrl: string; apiKey: string; model: string; timeoutMs: number }[] = [];
+    const push = (attempt: (typeof attempts)[number]) => {
+      if (!attempt.apiKey || !attempt.model) return;
+      if (attempts.some((item) => item.baseUrl === attempt.baseUrl && item.model === attempt.model)) return;
+      attempts.push(attempt);
+    };
+
+    if (configured.apiKey) {
+      const geminiBase = configured.baseUrl.includes('googleapis.com')
+        ? configured.baseUrl
+        : 'https://generativelanguage.googleapis.com/v1beta/openai';
+      push({ name: 'Gemini', ...configured, baseUrl: geminiBase });
+      push({
+        name: 'Gemini',
+        baseUrl: geminiBase,
+        apiKey: configured.apiKey,
+        model: 'gemini-2.5-flash',
+        timeoutMs: configured.timeoutMs,
+      });
+    }
+
+    const grokKey = (
+      this.config.get<string>('GROK_API_KEY', '') ||
+      this.config.get<string>('XAI_API_KEY', '')
+    ).trim();
+    if (grokKey) {
+      push({
+        name: 'Grok',
+        baseUrl: (this.config.get<string>('GROK_BASE_URL', 'https://api.x.ai/v1') || 'https://api.x.ai/v1')
+          .trim()
+          .replace(/\/+$/, ''),
+        apiKey: grokKey,
+        model: this.config.get<string>('GROK_MODEL', '').trim() || 'grok-3-mini',
+        timeoutMs: configured.timeoutMs,
+      });
+    }
+
+    return attempts;
+  }
+
+  private async completeWithFallback(
+    system: string,
+    user: string,
+    json = false,
+  ): Promise<{ text: string; provider: string }> {
+    const attempts = this.freeProviders();
+    if (!attempts.length) {
       throw new ServiceUnavailableException(
-        'The AI assistant is not configured. Set AI_API_KEY to enable analysis.',
+        'Set AI_API_KEY to a free Gemini key, or GROK_API_KEY for Grok.',
       );
     }
+    let lastError: Error | null = null;
+    for (const attempt of attempts) {
+      try {
+        const timeoutMs = json ? Math.min(MAX_TIMEOUT_MS, Math.max(attempt.timeoutMs, 55_000)) : attempt.timeoutMs;
+        const text = await this.completeOnce({ ...attempt, timeoutMs }, system, user, json);
+        return { text, provider: attempt.name };
+      } catch (err) {
+        lastError = err instanceof Error ? err : new Error('AI request failed');
+        this.logger.warn(`${attempt.name} model ${attempt.model} did not answer. Trying the next free model.`);
+      }
+    }
+    throw lastError ?? new ServiceUnavailableException('AI is unavailable');
+  }
+
+  private async completeOnce(
+    attempt: { baseUrl: string; apiKey: string; model: string; timeoutMs: number },
+    system: string,
+    user: string,
+    json = false,
+  ): Promise<string> {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    const timeout = setTimeout(() => controller.abort(), attempt.timeoutMs);
     try {
-      const res = await fetch(`${baseUrl}/chat/completions`, {
+      const payload: Record<string, unknown> = {
+        model: attempt.model,
+        temperature: json ? 0.1 : 0.2,
+        messages: [
+          { role: 'system', content: system },
+          { role: 'user', content: user },
+        ],
+      };
+      if (json) {
+        payload.response_format = { type: 'json_object' };
+        payload.max_tokens = 4096;
+      }
+      const res = await fetch(`${attempt.baseUrl}/chat/completions`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
+          Authorization: `Bearer ${attempt.apiKey}`,
         },
-        body: JSON.stringify({
-          model,
-          temperature: 0.2,
-          messages: [
-            { role: 'system', content: system },
-            { role: 'user', content: user },
-          ],
-        }),
+        body: JSON.stringify(payload),
         signal: controller.signal,
       });
+      if (!res.ok && json && (res.status === 400 || res.status === 422)) {
+        await res.text().catch(() => '');
+        clearTimeout(timeout);
+        return this.completeOnce(attempt, system, user, false);
+      }
       if (!res.ok) {
         const text = await res.text();
-        this.logger.error(`AI provider error ${res.status}: ${this.redact(text, apiKey)}`);
+        this.logger.error(`AI provider error ${res.status}: ${this.redact(text, attempt.apiKey)}`);
         throw new ServiceUnavailableException('AI provider returned an error');
       }
       const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
@@ -645,7 +734,7 @@ export class AiService {
       if (!reply) throw new ServiceUnavailableException('AI provider returned an empty response');
       return reply;
     } catch (err) {
-      throw this.providerFailure(err, apiKey, timeoutMs);
+      throw this.providerFailure(err, attempt.apiKey, attempt.timeoutMs);
     } finally {
       clearTimeout(timeout);
     }

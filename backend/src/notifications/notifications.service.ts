@@ -371,4 +371,22 @@ export class NotificationsService {
     });
     return { success: true };
   }
+
+  async removeOne(userId: string, id: string) {
+    const notification = await this.prisma.notification.findUnique({ where: { id } });
+    if (!notification || notification.userId !== userId) {
+      throw new NotFoundException('Notification not found');
+    }
+    await this.removeRows([{ id, userId }]);
+    return { success: true };
+  }
+
+  async removeAll(userId: string) {
+    const rows = await this.prisma.notification.findMany({
+      where: { userId },
+      select: { id: true, userId: true },
+    });
+    await this.removeRows(rows);
+    return { success: true, count: rows.length };
+  }
 }

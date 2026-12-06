@@ -34,16 +34,7 @@ export default function LoginPage({
   };
 }) {
   return (
-    <AuthShell
-      title="Welcome back"
-      subtitle="Log in to keep up with your network, messages and the assistant."
-      footer={
-        <>
-          Need help? Contact support at{' '}
-          <span className="font-medium text-muted">support@quitin.dev</span>
-        </>
-      }
-    >
+    <AuthShell screen="login">
       <LoginForm redirectTo={searchParams.redirect} notice={noticeFor(searchParams)} />
     </AuthShell>
   );

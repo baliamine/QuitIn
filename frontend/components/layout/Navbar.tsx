@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
+import { useLocale } from '@/components/i18n/LocaleProvider';
 import { useAuth } from '@/hooks/useAuth';
 import { Avatar } from '@/components/ui/Avatar';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
@@ -11,75 +12,38 @@ import { GlobalSearch } from '@/components/layout/GlobalSearch';
 import { conversationsService, notificationsService } from '@/lib/services';
 import { getSocket } from '@/lib/socket';
 import { cn } from '@/lib/utils';
+import {
+  IconBell,
+  IconBriefcase,
+  IconChat,
+  IconHome,
+  IconKanban,
+  IconList,
+  IconLogout,
+  IconMenu,
+  IconSpark,
+  type NavIcon,
+} from '@/components/layout/icons';
 
-const NAV_ITEMS = [
-  { href: '/feed', label: 'Feed', icon: HomeIcon },
-  { href: '/search', label: 'Search', icon: SearchIcon },
-  { href: '/jobs', label: 'Jobs', icon: BriefcaseIcon },
-  { href: '/messages', label: 'Messages', icon: ChatIcon },
-  { href: '/assistant', label: 'Assistant', icon: SparkIcon },
+const CANDIDATE_MOBILE: { href: string; label: 'home' | 'jobs' | 'applied' | 'swipe' | 'inbox'; icon: NavIcon }[] = [
+  { href: '/feed', label: 'home', icon: IconHome },
+  { href: '/jobs', label: 'jobs', icon: IconBriefcase },
+  { href: '/applications', label: 'applied', icon: IconList },
+  { href: '/discover', label: 'swipe', icon: IconSpark },
+  { href: '/messages', label: 'inbox', icon: IconChat },
 ];
 
-function HomeIcon(props: React.SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} {...props}>
-      <path d="M3 10.5 12 3l9 7.5" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M5 9.5V21h14V9.5" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-function SearchIcon(props: React.SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} {...props}>
-      <circle cx="11" cy="11" r="7" />
-      <path d="m20 20-3.5-3.5" strokeLinecap="round" />
-    </svg>
-  );
-}
-function BriefcaseIcon(props: React.SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} {...props}>
-      <rect x="3" y="7" width="18" height="13" rx="2" />
-      <path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2" />
-      <path d="M3 12h18" />
-    </svg>
-  );
-}
-function ChatIcon(props: React.SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} {...props}>
-      <path d="M21 12a8 8 0 0 1-11.6 7.1L4 21l1.9-5.4A8 8 0 1 1 21 12Z" strokeLinejoin="round" />
-    </svg>
-  );
-}
-function SparkIcon(props: React.SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} {...props}>
-      <path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M18 6l-2.5 2.5M8.5 15.5 6 18" strokeLinecap="round" />
-    </svg>
-  );
-}
-function BellIcon(props: React.SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} {...props}>
-      <path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8" strokeLinejoin="round" />
-      <path d="M13.7 21a2 2 0 0 1-3.4 0" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-function LogOutIcon(props: React.SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} {...props}>
-      <path d="M10 17l5-5-5-5" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M15 12H3" strokeLinecap="round" />
-      <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" strokeLinecap="round" />
-    </svg>
-  );
-}
+const COMPANY_MOBILE: { href: string; label: 'home' | 'offers' | 'pipeline' | 'talent' | 'inbox'; icon: NavIcon }[] = [
+  { href: '/feed', label: 'home', icon: IconHome },
+  { href: '/jobs', label: 'offers', icon: IconBriefcase },
+  { href: '/pipeline', label: 'pipeline', icon: IconKanban },
+  { href: '/talent', label: 'talent', icon: IconSpark },
+  { href: '/messages', label: 'inbox', icon: IconChat },
+];
 
 export function Navbar({ onMenu }: { onMenu?: () => void }) {
   const { user, logout } = useAuth();
+  const { t } = useLocale();
   const toast = useToast();
   const pathname = usePathname();
   const router = useRouter();
@@ -174,61 +138,38 @@ export function Navbar({ onMenu }: { onMenu?: () => void }) {
     };
   }, []);
 
+  const mobileItems = user?.role === 'COMPANY' ? COMPANY_MOBILE : CANDIDATE_MOBILE;
+
   return (
     <>
       <header className="sticky top-0 z-40 border-b border-border bg-background/90 backdrop-blur">
-        <div className="mx-auto flex h-14 w-full max-w-[1400px] items-center gap-3 px-4">
+        <div className="mx-auto flex h-14 w-full max-w-[1400px] items-center gap-2 px-3 sm:gap-3 sm:px-4">
           <button
             type="button"
-            className="rounded-lg p-2 text-muted hover:bg-elevated hover:text-foreground md:hidden"
-            aria-label="Open menu"
+            className="shrink-0 rounded-lg p-2 text-muted hover:bg-elevated hover:text-foreground md:hidden"
+            aria-label={t.nav.openMenu}
             onClick={onMenu}
           >
-            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={1.8}>
-              <path d="M4 7h16M4 12h16M4 17h16" strokeLinecap="round" />
-            </svg>
+            <IconMenu className="h-5 w-5" />
           </button>
-          <Link href="/feed" className="mr-2 text-lg font-bold tracking-tight text-foreground md:hidden">
+          <Link href="/feed" className="shrink-0 text-lg font-bold tracking-tight text-foreground md:hidden">
             QUITIN
           </Link>
 
-          <GlobalSearch />
-          <nav className="hidden items-center gap-1">
-            {NAV_ITEMS.map((item) => {
-              const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
-              const Icon = item.icon;
-              const unreadForItem = item.href === '/messages' ? unreadMessages : 0;
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className={cn(
-                    'flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
-                    active ? 'bg-elevated text-foreground' : 'text-muted hover:bg-elevated hover:text-foreground',
-                  )}
-                >
-                  <Icon className="h-4 w-4" />
-                  {item.label}
-                  {unreadForItem > 0 && (
-                    <span className="ml-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1.5 text-[10px] font-semibold text-accent-foreground">
-                      {unreadForItem > 9 ? '9+' : unreadForItem}
-                    </span>
-                  )}
-                </Link>
-              );
-            })}
-          </nav>
+          <div className="flex min-w-0 flex-1">
+            <GlobalSearch />
+          </div>
 
-          <div className="ml-auto flex items-center gap-1 sm:gap-2">
+          <div className="flex shrink-0 items-center gap-1">
             <Link
               href="/messages"
               className={cn(
-                'relative rounded-lg p-2 text-muted transition-colors hover:bg-elevated hover:text-foreground',
+                'relative hidden rounded-lg p-2 text-muted transition-colors hover:bg-elevated hover:text-foreground md:inline-flex',
                 pathname.startsWith('/messages') && 'bg-elevated text-foreground',
               )}
-              aria-label="Messages"
+              aria-label={t.nav.messages}
             >
-              <ChatIcon className="h-5 w-5" />
+              <IconChat className="h-5 w-5" />
               {unreadMessages > 0 && (
                 <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] font-semibold text-accent-foreground">
                   {unreadMessages > 9 ? '9+' : unreadMessages}
@@ -236,10 +177,10 @@ export function Navbar({ onMenu }: { onMenu?: () => void }) {
               )}
             </Link>
             <Link
-              href={user?.role === 'COMPANY' ? '/jobs/new' : '/jobs'}
-              className="hidden rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-accent-foreground hover:bg-accent-hover sm:inline"
+              href={user?.role === 'COMPANY' ? '/talent' : '/discover'}
+              className="hidden items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-accent-foreground hover:bg-accent-hover sm:inline-flex"
             >
-              {user?.role === 'COMPANY' ? 'Post a job' : 'Find jobs'}
+              {user?.role === 'COMPANY' ? t.nav.swipeTalent : t.nav.swipeJobs}
             </Link>
             <ThemeToggle />
             <Link
@@ -250,7 +191,7 @@ export function Navbar({ onMenu }: { onMenu?: () => void }) {
               )}
               aria-label="Notifications"
             >
-              <BellIcon className="h-5 w-5" />
+              <IconBell className="h-5 w-5" />
               {unread > 0 && (
                 <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] font-semibold text-accent-foreground">
                   {unread > 9 ? '9+' : unread}
@@ -265,7 +206,7 @@ export function Navbar({ onMenu }: { onMenu?: () => void }) {
                   className="flex items-center gap-2 rounded-full transition-opacity hover:opacity-90"
                   aria-haspopup="menu"
                   aria-expanded={menuOpen}
-                  aria-label="Account menu"
+                  aria-label={t.nav.accountMenu}
                 >
                   <Avatar
                     src={user.profile?.avatarUrl}
@@ -289,7 +230,7 @@ export function Navbar({ onMenu }: { onMenu?: () => void }) {
                       }}
                       className="block w-full px-4 py-2 text-left text-sm text-foreground hover:bg-surface hover:text-foreground"
                     >
-                      View profile
+                      {t.nav.viewProfile}
                     </button>
                     <button
                       role="menuitem"
@@ -299,7 +240,7 @@ export function Navbar({ onMenu }: { onMenu?: () => void }) {
                       }}
                       className="block w-full px-4 py-2 text-left text-sm text-foreground hover:bg-surface hover:text-foreground"
                     >
-                      Settings
+                      {t.nav.settings}
                     </button>
                     <div className="my-1 border-t border-border" />
                     <button
@@ -310,8 +251,8 @@ export function Navbar({ onMenu }: { onMenu?: () => void }) {
                       }}
                       className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-danger hover:bg-surface"
                     >
-                      <LogOutIcon className="h-4 w-4" />
-                      Logout
+                      <IconLogout className="h-4 w-4" />
+                      {t.nav.logout}
                     </button>
                   </div>
                 )}
@@ -321,42 +262,34 @@ export function Navbar({ onMenu }: { onMenu?: () => void }) {
         </div>
       </header>
 
-      {/* Mobile bottom navigation */}
-      <nav className="fixed bottom-0 left-0 right-0 z-40 flex border-t border-border bg-background/95 backdrop-blur md:hidden">
-        {NAV_ITEMS.map((item) => {
-          const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
-          const Icon = item.icon;
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={cn(
-                'flex flex-1 flex-col items-center gap-1 py-2.5 text-[11px]',
-                active ? 'text-accent' : 'text-subtle',
-              )}
-            >
-              <Icon className="h-5 w-5" />
-              {item.label}
-            </Link>
-          );
-        })}
-        {user && (
-          <Link
-            href={`/profile/${user.username}`}
-            className={cn(
-              'flex flex-1 flex-col items-center gap-1 py-2.5 text-[11px]',
-              pathname.startsWith('/profile') ? 'text-accent' : 'text-subtle',
-            )}
-          >
-            <Avatar
-              src={user.profile?.avatarUrl}
-              name={user.profile?.headline || user.username}
-              size="sm"
-              className="h-5 w-5 text-[9px]"
-            />
-            Profile
-          </Link>
-        )}
+      <nav className="fixed bottom-0 left-0 right-0 z-40 border-t border-border bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
+        <div className="mx-auto flex max-w-lg">
+          {mobileItems.map((item) => {
+            const active = pathname === item.href || (item.href !== '/feed' && pathname.startsWith(`${item.href}/`));
+            const Icon = item.icon;
+            const count = item.href === '/messages' ? unreadMessages : 0;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={cn(
+                  'relative flex min-w-0 flex-1 flex-col items-center gap-0.5 px-1 py-2 text-[10px] font-medium',
+                  active ? 'text-[var(--lavender-fg)]' : 'text-subtle',
+                )}
+              >
+                <span className={cn('flex h-8 w-8 items-center justify-center rounded-xl', active && 'bg-[var(--lavender-bg)]')}>
+                  <Icon className="h-4 w-4" />
+                </span>
+                <span className="truncate">{t.nav[item.label]}</span>
+                {count > 0 && (
+                  <span className="absolute right-2 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[9px] font-semibold text-accent-foreground">
+                    {count > 9 ? '9+' : count}
+                  </span>
+                )}
+              </Link>
+            );
+          })}
+        </div>
       </nav>
     </>
   );

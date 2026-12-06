@@ -6,6 +6,7 @@ import { Button, buttonClasses } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { EmptyState, Skeleton } from '@/components/ui/Feedback';
 import { Input, Textarea } from '@/components/ui/Input';
+import { Markdown } from '@/components/ui/Markdown';
 import { Timeline } from '@/components/ui/Timeline';
 import { useToast } from '@/components/ui/Toast';
 import { useAuth } from '@/hooks/useAuth';
@@ -167,7 +168,13 @@ export function ApplicationDetail({ applicationId }: { applicationId: string }) 
 
         <Card>
           <h2 className="text-sm font-semibold text-foreground">Cover letter</h2>
-          <p className="mt-2 whitespace-pre-wrap text-sm text-foreground">{data.coverLetter || 'None provided.'}</p>
+          {data.coverLetter ? (
+            <div className="mt-2">
+              <Markdown content={data.coverLetter} />
+            </div>
+          ) : (
+            <p className="mt-2 text-sm text-subtle">None provided.</p>
+          )}
         </Card>
 
         {!!data.screeningAnswers.length && (

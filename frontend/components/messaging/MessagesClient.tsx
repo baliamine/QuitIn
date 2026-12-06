@@ -19,7 +19,10 @@ import {
   SmileIcon,
   TrashIcon,
 } from '@/components/ui/ActionMenu';
+import { useLocale } from '@/components/i18n/LocaleProvider';
 import { useCall } from '@/components/calls/CallProvider';
+import { SwipeActions, SwipeToReply } from '@/components/messaging/SwipeRow';
+import { smartReplies } from '@/components/messaging/smartReplies';
 import { conversationsService, uploadService, usersService } from '@/lib/services';
 import { emitWithAck, getSocket } from '@/lib/socket';
 import { useAuth } from '@/hooks/useAuth';
@@ -29,13 +32,14 @@ import type { Attachment, Conversation, Message, User } from '@/types';
 const QUICK_EMOJI = ['👍', '❤️', '😂', '😮', '😢', '🙏', '🔥', '🎉'];
 
 function PresenceDot({ online }: { online: boolean }) {
+  const { t } = useLocale();
   return (
     <span
       className={cn(
         'absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-surface',
         online ? 'bg-emerald-500' : 'bg-slate-400',
       )}
-      title={online ? 'Online' : 'Offline'}
+      title={online ? t.messages.online : t.messages.offline}
     />
   );
 }
@@ -100,6 +104,8 @@ function MessageActions({
   onDelete,
   onPin,
 }: MessageActionsProps) {
+  const { t } = useLocale();
+  const m = t.messages;
   const [emojiOpen, setEmojiOpen] = useState(false);
   const emojiRef = useRef<HTMLDivElement>(null);
 
@@ -127,23 +133,23 @@ function MessageActions({
       className="relative flex shrink-0 items-start self-center opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100"
     >
       <ActionMenu
-        label="Message options"
+        label={m.messageOptions}
         side="top"
         align={mine ? 'right' : 'left'}
         triggerClassName="rounded-full p-1 text-subtle hover:bg-elevated hover:text-foreground"
         items={[
           {
-            label: 'React',
+            label: m.react,
             icon: <SmileIcon />,
             onSelect: () => setEmojiOpen(true),
           },
           {
-            label: 'Reply',
+            label: m.reply,
             icon: <ReplyIcon />,
             onSelect: onReply,
           },
           {
-            label: pinned ? 'Unpin message' : 'Pin message',
+            label: pinned ? m.unpin : m.pin,
             icon: <PinIcon />,
             disabled: pinning,
             onSelect: onPin,
@@ -151,13 +157,13 @@ function MessageActions({
           ...(mine
             ? [
                 {
-                  label: 'Edit',
+                  label: m.edit,
                   icon: <PencilIcon />,
                   divider: true,
                   onSelect: onEdit,
                 },
                 {
-                  label: 'Delete',
+                  label: m.delete,
                   icon: <TrashIcon />,
                   danger: true,
                   onSelect: onDelete,
@@ -197,6 +203,8 @@ function MessageActions({
 export function MessagesClient() {
   const searchParams = useSearchParams();
   const { user } = useAuth();
+  const { t } = useLocale();
+  const m = t.messages;
   const toast = useToast();
   const { startCall } = useCall();
 
@@ -226,9 +234,14 @@ export function MessagesClient() {
   const [conversationToDelete, setConversationToDelete] = useState<string | null>(null);
   const [messageToDelete, setMessageToDelete] = useState<string | null>(null);
   const [mobileThread, setMobileThread] = useState(false);
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  const [focusThread, setFocusThread] = useState(false);
+  const [notesOpen, setNotesOpen] = useState(false);
+  const [hintOn, setHintOn] = useState(false);
 
   const bottomRef = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
   const typingTimeout = useRef<number | null>(null);
   const typingActive = useRef(false);
   const handledDeepLink = useRef(false);
@@ -491,6 +504,45 @@ export function MessagesClient() {
     return () => window.clearTimeout(handle);
   }, [peopleQuery, newChatOpen]);
 
+  const replyIdeas = useMemo(() => {
+    const incoming = [...messages].reverse().find((message) => message.sender.id !== user?.id && !message.deleted);
+    return smartReplies(user?.role, incoming?.content ?? '', t.replies);
+  }, [messages, user?.id, user?.role, t.replies]);
+
+  useEffect(() => {
+    try {
+      setHintOn(localStorage.getItem('quitin-message-hint') !== 'off');
+    } catch {
+      setHintOn(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    const field = composerRef.current;
+    if (!field) return;
+    field.style.height = 'auto';
+    field.style.height = `${Math.min(field.scrollHeight, 160)}px`;
+  }, [text, activeId]);
+
+  function applySuggestion(body: string) {
+    setText((current) => {
+      const known = [...replyIdeas.chips, ...replyIdeas.notes].some((item) => item.text === current);
+      if (!current.trim() || known) return body;
+      return `${current.trim()}\n${body}`;
+    });
+    setNotesOpen(false);
+    composerRef.current?.focus();
+  }
+
+  function dismissHint() {
+    setHintOn(false);
+    try {
+      localStorage.setItem('quitin-message-hint', 'off');
+    } catch {
+      // The hint stays dismissed for this visit.
+    }
+  }
+
   async function startConversation(username: string) {
     try {
       const { conversation } = await conversationsService.create({ username });
@@ -735,21 +787,30 @@ export function MessagesClient() {
   const typingName = activeId ? typingUsers[activeId] : undefined;
   const isOnline = other ? Boolean(presence[other.id]) : false;
   const pinnedMessages = messages.filter((message) => message.pinned && !message.deleted);
+  const visibleConversations = unreadOnly
+    ? conversations.filter((conversation) => (conversation.unreadCount ?? 0) > 0)
+    : conversations;
 
   return (
-    <div className="grid h-[calc(100vh-9.5rem)] gap-4 md:grid-cols-[330px_minmax(0,1fr)]">
+    <div
+      className={cn(
+        'grid h-[calc(100vh-9.5rem)] gap-4',
+        focusThread ? 'md:grid-cols-1' : 'md:grid-cols-[330px_minmax(0,1fr)]',
+      )}
+    >
       {/* Conversation list */}
       <div
         className={cn(
           'flex flex-col overflow-hidden rounded-xl border border-border bg-surface',
           mobileThread && 'hidden md:flex',
+          focusThread && 'md:hidden',
         )}
       >
         <div className="space-y-2 border-b border-border p-3">
           <div className="flex items-center justify-between gap-2">
-            <h1 className="text-base font-semibold text-foreground">Messages</h1>
+            <h1 className="text-base font-semibold text-foreground">{m.title}</h1>
             <Button size="sm" onClick={() => setNewChatOpen(true)}>
-              New
+              {m.new}
             </Button>
           </div>
           <div className="relative">
@@ -766,7 +827,7 @@ export function MessagesClient() {
             <input
               value={listQuery}
               onChange={(event) => setListQuery(event.target.value)}
-              placeholder="Search conversations…"
+              placeholder={m.searchConversations}
               className="h-9 w-full rounded-lg border border-border bg-elevated pl-8 pr-3 text-sm text-foreground placeholder:text-subtle focus:outline-none focus:ring-2 focus:ring-accent/60"
             />
           </div>
@@ -779,7 +840,7 @@ export function MessagesClient() {
                 !archivedView ? 'bg-elevated text-foreground' : 'text-muted hover:text-foreground',
               )}
             >
-              Inbox
+              {m.inbox}
             </button>
             <button
               type="button"
@@ -789,7 +850,18 @@ export function MessagesClient() {
                 archivedView ? 'bg-elevated text-foreground' : 'text-muted hover:text-foreground',
               )}
             >
-              Archived
+              {m.archived}
+            </button>
+            <button
+              type="button"
+              onClick={() => setUnreadOnly((current) => !current)}
+              className={cn(
+                'rounded-md px-2 py-1 text-xs font-medium transition-colors',
+                unreadOnly ? 'bg-accent/15 text-accent' : 'text-muted hover:text-foreground',
+              )}
+              aria-pressed={unreadOnly}
+            >
+              {m.unread}
             </button>
           </div>
         </div>
@@ -799,24 +871,33 @@ export function MessagesClient() {
             <div className="flex justify-center py-10">
               <Spinner />
             </div>
-          ) : conversations.length === 0 ? (
+          ) : visibleConversations.length === 0 ? (
             <div className="px-4 py-10 text-center">
               <p className="text-sm font-medium text-foreground">
-                {archivedView ? 'No archived conversations' : 'No conversations yet'}
+                {unreadOnly ? m.noUnread : archivedView ? m.noArchived : m.noConversations}
               </p>
               <p className="mt-1 text-xs text-subtle">
-                {archivedView
-                  ? 'Archived chats will appear here.'
-                  : 'Start a chat with someone in your network.'}
+                {unreadOnly ? m.caughtUp : archivedView ? m.archivedHint : m.startHint}
               </p>
             </div>
           ) : (
-            conversations.map((conversation) => {
+            visibleConversations.map((conversation) => {
               const person = conversation.otherParticipants[0];
               const active = conversation.id === activeId;
               return (
-                <div
+                <SwipeActions
                   key={conversation.id}
+                  moverClassName={active ? 'bg-elevated' : 'bg-surface'}
+                  leading={{
+                    label: conversation.muted ? m.unmute : m.mute,
+                    onTrigger: () => void toggleFlag('muted', conversation.id),
+                  }}
+                  trailing={{
+                    label: conversation.archived ? m.restore : m.archive,
+                    onTrigger: () => void toggleFlag('archived', conversation.id),
+                  }}
+                >
+                <div
                   className={cn(
                     'group relative flex items-center border-b border-border/60 transition-colors',
                     active ? 'bg-elevated' : 'hover:bg-elevated/60',
@@ -878,28 +959,29 @@ export function MessagesClient() {
                       </div>
                     </div>
                   </button>
+                  <span data-no-swipe>
                   <ActionMenu
                     label={`Options for ${person?.username ?? 'conversation'}`}
                     side="bottom"
                     triggerClassName="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-1 text-subtle opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100"
                     items={[
                       {
-                        label: 'Conversation details',
+                        label: m.details,
                         icon: <InfoIcon />,
                         onSelect: () => void openConversationDetails(conversation.id),
                       },
                       {
-                        label: conversation.muted ? 'Unmute notifications' : 'Mute notifications',
+                        label: conversation.muted ? m.unmute : m.mute,
                         icon: <BellOffIcon />,
                         onSelect: () => void toggleFlag('muted', conversation.id),
                       },
                       {
-                        label: conversation.archived ? 'Restore conversation' : 'Archive conversation',
+                        label: conversation.archived ? m.restore : m.archive,
                         icon: <ArchiveIcon />,
                         onSelect: () => void toggleFlag('archived', conversation.id),
                       },
                       {
-                        label: 'Delete conversation',
+                        label: m.deleteConversation,
                         icon: <TrashIcon />,
                         danger: true,
                         divider: true,
@@ -907,7 +989,9 @@ export function MessagesClient() {
                       },
                     ]}
                   />
+                  </span>
                 </div>
+                </SwipeActions>
               );
             })
           )}
@@ -924,8 +1008,8 @@ export function MessagesClient() {
         {!activeConversation ? (
           <div className="flex flex-1 items-center justify-center p-6">
             <EmptyState
-              title="Select a conversation"
-              description="Choose a conversation from the list or start a new one."
+              title={m.selectTitle}
+              description={m.selectBody}
               icon={<span className="text-2xl">💬</span>}
             />
           </div>
@@ -953,11 +1037,11 @@ export function MessagesClient() {
                 </Link>
                 <p className="truncate text-[11px] text-subtle">
                   {typingName ? (
-                    <span className="text-accent">{typingName} is typing…</span>
+                    <span className="text-accent">{m.typing(typingName)}</span>
                   ) : isOnline ? (
-                    <span className="text-emerald-500">Online</span>
+                    <span className="text-emerald-500">{m.online}</span>
                   ) : (
-                    other?.profile?.headline || 'Offline'
+                    other?.profile?.headline || m.offline
                   )}
                 </p>
               </div>
@@ -965,10 +1049,22 @@ export function MessagesClient() {
               <div className="flex items-center gap-0.5">
                 <button
                   type="button"
+                  onClick={() => setFocusThread((open) => !open)}
+                  className="hidden rounded-lg p-2 text-muted transition-colors hover:bg-elevated hover:text-foreground md:inline-flex"
+                  aria-label={focusThread ? m.showList : m.focus}
+                  title={focusThread ? m.showList : m.focus}
+                  aria-pressed={focusThread}
+                >
+                  <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={1.9}>
+                    <path d={focusThread ? 'M4 8h16M4 16h10' : 'M4 6h16M4 12h16M4 18h10'} strokeLinecap="round" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
                   onClick={() => setThreadSearchOpen((open) => !open)}
                   className="rounded-lg p-2 text-muted transition-colors hover:bg-elevated hover:text-foreground"
-                  aria-label="Search in conversation"
-                  title="Search in conversation"
+                  aria-label={m.searchThread}
+                  title={m.searchThread}
                 >
                   <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={1.9}>
                     <circle cx="11" cy="11" r="7" />
@@ -979,8 +1075,8 @@ export function MessagesClient() {
                   type="button"
                   onClick={() => other && startCall(other.username, 'AUDIO')}
                   className="rounded-lg p-2 text-muted transition-colors hover:bg-elevated hover:text-foreground"
-                  aria-label="Start audio call"
-                  title="Audio call"
+                  aria-label={m.audio}
+                  title={m.audioTitle}
                 >
                   <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={1.9}>
                     <path d="M4 4h4l2 5-2.5 1.5a12 12 0 0 0 6 6L15 14l5 2v4a1 1 0 0 1-1 1A16 16 0 0 1 3 5a1 1 0 0 1 1-1Z" strokeLinejoin="round" />
@@ -990,8 +1086,8 @@ export function MessagesClient() {
                   type="button"
                   onClick={() => other && startCall(other.username, 'VIDEO')}
                   className="rounded-lg p-2 text-muted transition-colors hover:bg-elevated hover:text-foreground"
-                  aria-label="Start video call"
-                  title="Video call"
+                  aria-label={m.video}
+                  title={m.videoTitle}
                 >
                   <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={1.9}>
                     <rect x="3" y="6" width="12" height="12" rx="2" />
@@ -999,29 +1095,27 @@ export function MessagesClient() {
                   </svg>
                 </button>
                 <ActionMenu
-                  label="Conversation options"
+                  label={m.options}
                   side="bottom"
                   triggerClassName="p-2"
                   items={[
                     {
-                      label: 'Conversation details',
+                      label: m.details,
                       icon: <InfoIcon />,
                       onSelect: () => setInfoOpen(true),
                     },
                     {
-                      label: activeConversation.muted ? 'Unmute notifications' : 'Mute notifications',
+                      label: activeConversation.muted ? m.unmute : m.mute,
                       icon: <BellOffIcon />,
                       onSelect: () => void toggleFlag('muted'),
                     },
                     {
-                      label: activeConversation.archived
-                        ? 'Restore conversation'
-                        : 'Archive conversation',
+                      label: activeConversation.archived ? m.restore : m.archive,
                       icon: <ArchiveIcon />,
                       onSelect: () => void toggleFlag('archived'),
                     },
                     {
-                      label: 'Delete conversation',
+                      label: m.deleteConversation,
                       icon: <TrashIcon />,
                       danger: true,
                       divider: true,
@@ -1037,7 +1131,7 @@ export function MessagesClient() {
                 <input
                   value={threadQuery}
                   onChange={(event) => void searchThread(event.target.value)}
-                  placeholder="Search messages…"
+                  placeholder={m.searchMessages}
                   autoFocus
                   className="h-8 flex-1 rounded-lg border border-border bg-elevated px-3 text-sm text-foreground placeholder:text-subtle focus:outline-none focus:ring-2 focus:ring-accent/60"
                 />
@@ -1050,7 +1144,7 @@ export function MessagesClient() {
                   }}
                   className="text-xs font-medium text-muted hover:text-foreground"
                 >
-                  Clear
+                  {m.clear}
                 </button>
               </div>
             )}
@@ -1059,7 +1153,7 @@ export function MessagesClient() {
               <div className="mx-3 mt-2 rounded-xl border border-accent/25 bg-accent/5">
                 <div className="flex items-center gap-1.5 px-3 pt-2 text-[11px] font-semibold uppercase tracking-wide text-accent">
                   <PinIcon className="h-3 w-3" />
-                  Pinned · {pinnedMessages.length}
+                  {m.pinned} · {pinnedMessages.length}
                 </div>
                 <div className="flex gap-2 overflow-x-auto p-2">
                   {pinnedMessages.map((message) => (
@@ -1076,7 +1170,7 @@ export function MessagesClient() {
                       <span className="block truncate font-medium text-foreground">
                         {message.sender.username}
                       </span>
-                      <span className="block truncate">{message.content || 'Attachment'}</span>
+                      <span className="block truncate">{message.content || m.attachment}</span>
                     </button>
                   ))}
                 </div>
@@ -1091,10 +1185,10 @@ export function MessagesClient() {
               ) : messages.length === 0 ? (
                 <div className="py-12 text-center">
                   <p className="text-sm font-medium text-foreground">
-                    {threadQuery ? 'No matching messages' : 'No messages yet'}
+                    {threadQuery ? m.noMatches : m.noMessages}
                   </p>
                   <p className="mt-1 text-xs text-subtle">
-                    {threadQuery ? 'Try a different search.' : 'Say hello 👋'}
+                    {threadQuery ? m.trySearch : m.sayHello}
                   </p>
                 </div>
               ) : (
@@ -1165,14 +1259,22 @@ export function MessagesClient() {
                                       setEditingText('');
                                     }}
                                   >
-                                    Cancel
+                                    {m.cancel}
                                   </Button>
                                   <Button size="sm" onClick={() => void saveEdit(message.id)}>
-                                    Save
+                                    {m.save}
                                   </Button>
                                 </div>
                               </div>
                             ) : (
+                              <SwipeToReply
+                                side={mine ? 'left' : 'right'}
+                                disabled={Boolean(message.deleted)}
+                                onReply={() => {
+                                  setReplyTo(message);
+                                  document.getElementById('message-composer')?.focus();
+                                }}
+                              >
                               <div
                                 className={cn(
                                   'inline-block max-w-full rounded-2xl px-3.5 py-2 text-left text-sm',
@@ -1192,7 +1294,7 @@ export function MessagesClient() {
                                     )}
                                   >
                                     <PinIcon className="h-3 w-3" />
-                                    Pinned
+                                    {m.pinned}
                                   </div>
                                 )}
                                 {message.replyTo && (
@@ -1239,6 +1341,7 @@ export function MessagesClient() {
                                   )}
                                 </p>
                               </div>
+                              </SwipeToReply>
                             )}
 
                             {Object.keys(message.reactions ?? {}).length > 0 && (
@@ -1300,25 +1403,65 @@ export function MessagesClient() {
                     <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-subtle [animation-delay:120ms]" />
                     <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-subtle [animation-delay:240ms]" />
                   </span>
-                  {typingName} is typing…
+                  {m.typing(typingName)}
                 </div>
               )}
               <div ref={bottomRef} />
             </div>
 
             <div className="border-t border-border p-2.5 sm:p-3">
+              {hintOn && (
+                <div className="mb-2 flex items-start justify-between gap-2 rounded-lg bg-elevated px-3 py-1.5 text-xs text-muted">
+                  <span>{m.hint}</span>
+                  <button type="button" onClick={dismissHint} className="shrink-0 text-subtle hover:text-foreground" aria-label={m.dismissHint}>
+                    ×
+                  </button>
+                </div>
+              )}
+
+              {!text.trim() && !threadQuery && (
+                <div className="mb-2 flex gap-1.5 overflow-x-auto pb-0.5">
+                  {replyIdeas.chips.map((chip) => (
+                    <button
+                      key={chip.label}
+                      type="button"
+                      onClick={() => applySuggestion(chip.text)}
+                      className="shrink-0 rounded-full border border-border bg-elevated px-3 py-1 text-xs text-foreground transition-transform hover:-translate-y-0.5 hover:border-accent/50"
+                    >
+                      {chip.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {notesOpen && (
+                <div className="mb-2 space-y-1 rounded-xl border border-border bg-elevated p-1.5">
+                  {replyIdeas.notes.map((note) => (
+                    <button
+                      key={note.label}
+                      type="button"
+                      onClick={() => applySuggestion(note.text)}
+                      className="block w-full rounded-lg px-2 py-1.5 text-left hover:bg-surface"
+                    >
+                      <span className="block text-xs font-medium text-foreground">{note.label}</span>
+                      <span className="mt-0.5 block truncate text-[11px] text-subtle">{note.text}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
               {replyTo && (
                 <div className="mb-2 flex items-center justify-between gap-2 rounded-lg bg-elevated px-3 py-1.5 text-xs">
                   <span className="min-w-0 truncate text-muted">
-                    Replying to <strong className="text-foreground">{replyTo.sender.username}</strong>
-                    : {replyTo.content || 'Attachment'}
+                    {m.replying} <strong className="text-foreground">{replyTo.sender.username}</strong>
+                    : {replyTo.content || m.attachment}
                   </span>
                   <button
                     type="button"
                     onClick={() => setReplyTo(null)}
                     className="shrink-0 text-subtle hover:text-foreground"
                   >
-                    Cancel
+                    {m.cancel}
                   </button>
                 </div>
               )}
@@ -1381,8 +1524,22 @@ export function MessagesClient() {
                     </svg>
                   )}
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setNotesOpen((open) => !open)}
+                  className={cn(
+                    'rounded-lg px-2 py-2 text-xs font-medium transition-colors',
+                    notesOpen ? 'bg-accent/15 text-accent' : 'text-muted hover:bg-elevated hover:text-foreground',
+                  )}
+                  aria-expanded={notesOpen}
+                  aria-label={m.ideas}
+                  title={m.ideas}
+                >
+                  {m.ideas}
+                </button>
                 <textarea
                   id="message-composer"
+                  ref={composerRef}
                   value={text}
                   onChange={(event) => {
                     setText(event.target.value);
@@ -1396,7 +1553,7 @@ export function MessagesClient() {
                   }}
                   rows={1}
                   maxLength={4000}
-                  placeholder="Write a message…"
+                  placeholder={m.placeholder}
                   className="max-h-32 min-h-10 flex-1 resize-none rounded-xl border border-border bg-elevated px-3 py-2.5 text-sm text-foreground placeholder:text-subtle focus:outline-none focus:ring-2 focus:ring-accent/60"
                 />
                 <Button
@@ -1405,7 +1562,7 @@ export function MessagesClient() {
                   disabled={(!text.trim() && attachments.length === 0) || uploading}
                   aria-label="Send message"
                 >
-                  Send
+                  {m.send}
                 </Button>
               </div>
             </div>
@@ -1421,15 +1578,15 @@ export function MessagesClient() {
           setPeopleQuery('');
           setPeople([]);
         }}
-        title="New message"
-        description="Search for someone by username to start a conversation."
+        title={m.newTitle}
+        description={m.newBody}
         size="sm"
       >
         <div className="space-y-3">
           <input
             value={peopleQuery}
             onChange={(event) => setPeopleQuery(event.target.value)}
-            placeholder="Search people…"
+            placeholder={m.searchPeople}
             autoFocus
             className="h-10 w-full rounded-lg border border-border bg-elevated px-3 text-sm text-foreground placeholder:text-subtle focus:outline-none focus:ring-2 focus:ring-accent/60"
           />
@@ -1458,7 +1615,7 @@ export function MessagesClient() {
             </div>
           ) : (
             <p className="py-4 text-center text-xs text-subtle">
-              {peopleQuery ? 'No matching people.' : 'Start typing to search for people.'}
+              {peopleQuery ? m.noPeople : m.typeToSearch}
             </p>
           )}
         </div>
@@ -1468,24 +1625,24 @@ export function MessagesClient() {
       <Modal
         open={infoOpen}
         onClose={() => setInfoOpen(false)}
-        title="Conversation details"
+        title={m.details}
         size="sm"
         footer={
           <Button variant="secondary" onClick={() => setInfoOpen(false)}>
-            Close
+            {m.close}
           </Button>
         }
       >
         {activeConversation && (
           <div className="space-y-4">
             <div className="flex items-center gap-3">
-              <Avatar src={other?.profile?.avatarUrl} name={other?.username ?? 'User'} size="lg" />
+              <Avatar src={other?.profile?.avatarUrl} name={other?.username ?? m.unknown} size="lg" />
               <div className="min-w-0">
                 <p className="truncate text-sm font-semibold text-foreground">
-                  {other?.username ?? 'Unknown'}
+                  {other?.username ?? m.unknown}
                 </p>
                 <p className="truncate text-xs text-subtle">
-                  {other?.profile?.headline || 'QUITIN member'}
+                  {other?.profile?.headline || m.member}
                 </p>
               </div>
             </div>
@@ -1495,9 +1652,9 @@ export function MessagesClient() {
                 onClick={() => void toggleFlag('muted')}
                 className="flex w-full items-center justify-between rounded-lg px-2 py-2 hover:bg-elevated"
               >
-                <span>Mute notifications</span>
+                <span>{m.mute}</span>
                 <span className="text-xs text-subtle">
-                  {activeConversation.muted ? 'On' : 'Off'}
+                  {activeConversation.muted ? m.on : m.off}
                 </span>
               </button>
               <button
@@ -1505,9 +1662,9 @@ export function MessagesClient() {
                 onClick={() => void toggleFlag('archived')}
                 className="flex w-full items-center justify-between rounded-lg px-2 py-2 hover:bg-elevated"
               >
-                <span>Archive conversation</span>
+                <span>{m.archive}</span>
                 <span className="text-xs text-subtle">
-                  {activeConversation.archived ? 'On' : 'Off'}
+                  {activeConversation.archived ? m.on : m.off}
                 </span>
               </button>
               {other && (
@@ -1515,7 +1672,7 @@ export function MessagesClient() {
                   href={`/profile/${other.username}`}
                   className="flex w-full items-center justify-between rounded-lg px-2 py-2 hover:bg-elevated"
                 >
-                  <span>View profile</span>
+                  <span>{m.viewProfile}</span>
                   <span className="text-xs text-subtle">→</span>
                 </Link>
               )}
@@ -1528,7 +1685,7 @@ export function MessagesClient() {
                 setConversationToDelete(activeConversation.id);
               }}
             >
-              Delete conversation
+              {m.deleteConversation}
             </Button>
           </div>
         )}
@@ -1537,43 +1694,43 @@ export function MessagesClient() {
       <Modal
         open={conversationToDelete !== null}
         onClose={() => setConversationToDelete(null)}
-        title="Delete conversation?"
-        description="This removes the conversation from your inbox. The other person keeps their copy."
+        title={m.deleteTitle}
+        description={m.deleteBody}
         size="sm"
         footer={
           <>
             <Button variant="secondary" onClick={() => setConversationToDelete(null)}>
-              Cancel
+              {m.cancel}
             </Button>
             <Button variant="danger" onClick={() => void deleteConversation()}>
-              Delete
+              {m.delete}
             </Button>
           </>
         }
       >
         <p className="text-sm text-muted">
-          This conversation and all its messages will be permanently deleted.
+          {m.deleteConfirm}
         </p>
       </Modal>
 
       <Modal
         open={messageToDelete !== null}
         onClose={() => setMessageToDelete(null)}
-        title="Delete message?"
-        description="This removes the message for everyone in the conversation."
+        title={m.deleteMessageTitle}
+        description={m.deleteMessageBody}
         size="sm"
         footer={
           <>
             <Button variant="secondary" onClick={() => setMessageToDelete(null)}>
-              Cancel
+              {m.cancel}
             </Button>
             <Button variant="danger" onClick={() => void confirmDeleteMessage()}>
-              Delete
+              {m.delete}
             </Button>
           </>
         }
       >
-        <p className="text-sm text-muted">Delete this message? This cannot be undone.</p>
+        <p className="text-sm text-muted">{m.deleteMessageConfirm}</p>
       </Modal>
     </div>
   );

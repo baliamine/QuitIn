@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { OAuthButtons } from '@/components/auth/OAuthButtons';
 import { useAuth } from '@/hooks/useAuth';
+import { useLocale } from '@/components/i18n/LocaleProvider';
 import { ApiError } from '@/lib/api';
 
 export function LoginForm({
@@ -17,6 +18,8 @@ export function LoginForm({
   notice?: string;
 }) {
   const { login } = useAuth();
+  const { t } = useLocale();
+  const a = t.auth;
   const router = useRouter();
   const [form, setForm] = useState({ email: '', password: '', rememberMe: true });
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -26,9 +29,9 @@ export function LoginForm({
 
   function validate() {
     const next: Record<string, string> = {};
-    if (!form.email.trim()) next.email = 'Email is required';
-    else if (!/^\S+@\S+\.\S+$/.test(form.email)) next.email = 'Enter a valid email';
-    if (!form.password) next.password = 'Password is required';
+    if (!form.email.trim()) next.email = a.emailRequired;
+    else if (!/^\S+@\S+\.\S+$/.test(form.email)) next.email = a.emailInvalid;
+    if (!form.password) next.password = a.passwordRequired;
     setErrors(next);
     return Object.keys(next).length === 0;
   }
@@ -57,7 +60,7 @@ export function LoginForm({
         </div>
       )}
 
-      <OAuthButtons action="Log in" />
+      <OAuthButtons action={a.login} />
 
       <form onSubmit={onSubmit} className="space-y-4" noValidate>
         {formError && (
@@ -67,7 +70,7 @@ export function LoginForm({
         )}
 
         <Input
-          label="Email"
+          label={a.email}
           name="email"
           type="email"
           autoComplete="email"
@@ -80,13 +83,13 @@ export function LoginForm({
         <div>
           <div className="mb-1.5 flex items-center justify-between">
             <label htmlFor="password" className="text-sm font-medium text-foreground">
-              Password
+              {a.password}
             </label>
             <Link
               href="/forgot-password"
               className="text-xs font-medium text-accent hover:underline"
             >
-              Forgot password?
+              {a.forgot}
             </Link>
           </div>
           <div className="relative">
@@ -105,7 +108,7 @@ export function LoginForm({
               onClick={() => setShowPassword((value) => !value)}
               className="absolute right-2 top-1/2 -translate-y-1/2 rounded px-1.5 py-1 text-xs font-medium text-subtle hover:text-foreground"
             >
-              {showPassword ? 'Hide' : 'Show'}
+              {showPassword ? a.hide : a.show}
             </button>
           </div>
           {errors.password && <p className="mt-1 text-xs text-danger">{errors.password}</p>}
@@ -118,17 +121,17 @@ export function LoginForm({
             onChange={(e) => setForm({ ...form, rememberMe: e.target.checked })}
             className="h-4 w-4 rounded border-border bg-elevated accent-accent"
           />
-          Keep me signed in
+          {a.remember}
         </label>
 
         <Button type="submit" className="w-full" size="lg" loading={submitting}>
-          Log in
+          {a.login}
         </Button>
 
         <p className="text-center text-sm text-subtle">
-          Don&apos;t have an account?{' '}
+          {a.noAccount}{' '}
           <Link href="/register" className="font-medium text-accent hover:underline">
-            Create one
+            {a.create}
           </Link>
         </p>
       </form>

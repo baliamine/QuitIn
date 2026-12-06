@@ -5,7 +5,9 @@ import Link from 'next/link';
 import { buttonClasses } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Feedback';
 import { getSocket } from '@/lib/socket';
+import { APPLICATION_LABELS, STATUS_CHIP } from '@/lib/applicationStatus';
 import { applicationsService, type HomeDashboard } from '@/lib/services';
+import type { ApplicationStatus } from '@/types';
 
 export function DashboardStrip({ initial }: { initial?: HomeDashboard | null }) {
   const [data, setData] = useState<HomeDashboard | null>(initial ?? null);
@@ -129,20 +131,57 @@ export function DashboardStrip({ initial }: { initial?: HomeDashboard | null }) 
         </div>
       )}
       {data.recent && data.recent.length > 0 && (
-        <div className="mt-4">
-          <h2 className="text-sm font-medium text-foreground">Recent applications</h2>
-          <ul className="mt-2 space-y-1">
-            {data.recent.map((item) => (
-              <li key={item.id}>
-                <Link href={`/applications/${item.id}`} className="text-sm text-muted hover:text-foreground">
-                  {data.role === 'COMPANY' ? `@${item.applicant.username} · ` : ''}
-                  {item.job.title}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </div>
+        <RecentApplications data={data} />
       )}
     </section>
   );
 }
+
+function RecentApplications({ data }: { data: HomeDashboard }) {
+  const recent = (data.recent ?? []).slice(0, 3);
+  const counts = data.pipeline ?? {};
+  const total = Object.values(counts).reduce((sum, count) => sum + count, 0) || recent.length;
+  const overflow = total > 3;
+  const summary = Object.entries(counts)
+    .filter(([, count]) => count > 0)
+    .map(([status, count]) => `${count} ${(APPLICATION_LABELS[status as ApplicationStatus] || status).toLowerCase()}`)
+    .join(', ');
+  const href = data.role === 'COMPANY' ? '/pipeline' : '/applications';
+
+  return (
+    <div className="mt-4">
+      <div className="flex items-baseline justify-between gap-3">
+        <h2 className="text-sm font-medium text-foreground">Recent applications</h2>
+        {overflow && (
+          <Link href={href} className="text-xs font-medium text-muted hover:text-foreground">
+            See all
+          </Link>
+        )}
+      </div>
+      {overflow && (
+        <p className="mt-1 text-sm text-muted">
+          {total} in total{summary ? `: ${summary}` : ''}.
+        </p>
+      )}
+      <ul className="mt-2 flex flex-wrap gap-2">
+        {recent.map((item) => (
+          <li key={item.id}>
+            <Link
+              href={`/applications/${item.id}`}
+              className="inline-flex max-w-full items-center gap-2 rounded-full border border-border bg-elevated px-2.5 py-1 text-xs text-foreground hover:border-strong"
+            >
+              <span className="truncate">
+                {data.role === 'COMPANY' ? `@${item.applicant.username} · ` : ''}
+                {item.job.title}
+              </span>
+              <span className={`${STATUS_CHIP[item.status]} rounded-full px-1.5 py-0.5 text-[10px]`}>
+                {APPLICATION_LABELS[item.status]}
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+

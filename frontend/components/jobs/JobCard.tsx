@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { Avatar } from '@/components/ui/Avatar';
 import { buttonClasses } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Feedback';
+import { StatusBadge } from '@/components/ui/StatusBadge';
 import { useAuth } from '@/hooks/useAuth';
 import { APPLICATION_LABELS, STATUS_CHIP } from '@/lib/applicationStatus';
 import { timeAgo } from '@/lib/utils';
@@ -90,7 +91,7 @@ export function JobCard({ job }: { job: Job }) {
 
           <div className="mt-3 flex flex-wrap items-center gap-2">
             {salary && <Badge className="border-accent/25 bg-accent/5 text-accent">{salary}</Badge>}
-            {job.status === 'CLOSED' && <Badge>Closed</Badge>}
+            <StatusBadge kind="job" status={job.status} />
             {application && (
               <Badge className={STATUS_STYLES[application.status]}>
                 {hasApplied ? 'Applied' : 'Withdrawn'} · {APPLICATION_LABELS[application.status]}

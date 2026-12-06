@@ -5,18 +5,17 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { Avatar } from '@/components/ui/Avatar';
 import { Badge, EmptyState, Spinner } from '@/components/ui/Feedback';
+import { StatusBadge } from '@/components/ui/StatusBadge';
+import { Markdown } from '@/components/ui/Markdown';
 import { Button, buttonClasses } from '@/components/ui/Button';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { Input, Textarea } from '@/components/ui/Input';
 import { Modal } from '@/components/ui/Modal';
 import { useToast } from '@/components/ui/Toast';
-import {
-  APPLICATION_LABELS,
-  JOB_TYPE_LABELS,
-  salaryLabel,
-} from '@/components/jobs/JobCard';
-import { canCompanySet } from '@/lib/applicationStatus';
+import { salaryLabel } from '@/components/jobs/JobCard';
+import { STATUS_CHIP, canCompanySet } from '@/lib/applicationStatus';
 import { useAuth } from '@/hooks/useAuth';
+import { useLocale } from '@/components/i18n/LocaleProvider';
 import { jobsService, recruitmentService } from '@/lib/services';
 import { formatMonthYear, timeAgo } from '@/lib/utils';
 import type { ApplicationStatus, Job, JobApplication, JobType } from '@/types';
@@ -27,6 +26,7 @@ export default function JobDetailPage() {
   const router = useRouter();
   const toast = useToast();
   const { user } = useAuth();
+  const { t } = useLocale();
   const [job, setJob] = useState<Job | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -233,9 +233,7 @@ export default function JobDetailPage() {
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <h1 className="text-2xl font-bold text-foreground">{job.title}</h1>
-              <Badge className={job.status === 'OPEN' ? 'text-success' : 'text-muted'}>
-                {job.status === 'OPEN' ? 'Open' : 'Closed'}
-              </Badge>
+              <StatusBadge kind="job" status={job.status} />
             </div>
             <Link
               href={`/profile/${job.company.username}`}
@@ -247,7 +245,7 @@ export default function JobDetailPage() {
               {job.location} · Posted {formatMonthYear(job.createdAt)}
             </p>
             <div className="mt-3 flex flex-wrap gap-2">
-              <Badge>{JOB_TYPE_LABELS[job.type]}</Badge>
+              <Badge>{t.jobType[job.type]}</Badge>
               {salary && <Badge>{salary}</Badge>}
             </div>
           </div>
@@ -293,9 +291,11 @@ export default function JobDetailPage() {
                 onChange={(e) => setEdit({ ...edit, type: e.target.value as JobType })}
                 className="h-10 w-full rounded-lg border border-border bg-elevated px-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent/60"
               >
-                {Object.entries(JOB_TYPE_LABELS).map(([value, label]) => (
+                {Object.keys(t.jobType)
+                  .filter((value): value is JobType => value !== 'any' && value !== 'all')
+                  .map((value) => (
                   <option key={value} value={value}>
-                    {label}
+                    {t.jobType[value]}
                   </option>
                 ))}
               </select>
@@ -337,7 +337,7 @@ export default function JobDetailPage() {
           <CardHeader
             title={
               myApplication
-                ? `Your application · ${APPLICATION_LABELS[myApplication.status]}`
+                ? t.jobs.yourApplication(t.status[myApplication.status])
                 : 'Apply to this job'
             }
           />
@@ -426,12 +426,12 @@ export default function JobDetailPage() {
                         </p>
                       </div>
                     </Link>
-                    <Badge>{APPLICATION_LABELS[application.status]}</Badge>
+                    <Badge>{t.status[application.status]}</Badge>
                   </div>
                   {application.coverLetter && (
-                    <p className="mt-3 whitespace-pre-wrap text-sm text-muted">
-                      {application.coverLetter}
-                    </p>
+                    <div className="mt-3 line-clamp-4 text-sm text-muted">
+                      <Markdown content={application.coverLetter} />
+                    </div>
                   )}
                   <ApplicationProgress status={application.status} />
                   <div className="mt-3 flex flex-wrap gap-2">
@@ -575,35 +575,32 @@ export default function JobDetailPage() {
   );
 }
 
+const PROGRESS = ['PENDING', 'REVIEWED', 'SHORTLISTED', 'INTERVIEW', 'ACCEPTED', 'HIRED'] as const;
+
 function ApplicationProgress({ status }: { status: ApplicationStatus }) {
-  if (status === 'WITHDRAWN' || status === 'DRAFT') {
+  const { t } = useLocale();
+  if (status === 'WITHDRAWN' || status === 'DRAFT' || status === 'REJECTED') {
     return (
-      <p className="mt-3 text-xs font-medium text-subtle">
-        {status === 'DRAFT' ? 'Draft, not submitted' : 'Withdrawn'}
-      </p>
+      <div className="mt-3">
+        <StatusBadge kind="application" status={status} />
+      </div>
     );
   }
-  const steps = ['Submitted', 'Viewed', 'Shortlisted', 'Interview', 'Offer'];
-  const index =
-    status === 'REJECTED'
-      ? 1
-      : ['PENDING', 'REVIEWED', 'SHORTLISTED', 'INTERVIEW', 'ACCEPTED'].indexOf(status);
-
+  const order: ApplicationStatus[] = ['PENDING', 'REVIEWED', 'SHORTLISTED', 'INTERVIEW', 'INTERVIEW_COMPLETED', 'ACCEPTED', 'HIRED'];
+  const index = Math.max(0, order.indexOf(status));
   return (
     <ol className="mt-3 flex flex-wrap gap-2">
-      {steps.map((label, step) => (
-        <li
-          key={label}
-          className={`rounded-full px-2 py-1 text-[11px] ${
-            step <= index ? 'bg-accent/10 text-accent' : 'bg-elevated text-muted'
-          }`}
-        >
-          {label}
-        </li>
-      ))}
-      {status === 'REJECTED' && (
-        <li className="status-chip status-rejected rounded-full px-2 py-1 text-[11px]">Rejected</li>
-      )}
+      {PROGRESS.map((step) => {
+        const stepIndex = order.indexOf(step);
+        const reached = stepIndex <= index;
+        return (
+          <li key={step}>
+            <span className={`status-chip inline-flex rounded-full px-2 py-1 text-[11px] ${reached ? STATUS_CHIP[step] : 'status-draft'}`}>
+              {t.progress[step]}
+            </span>
+          </li>
+        );
+      })}
     </ol>
   );
 }

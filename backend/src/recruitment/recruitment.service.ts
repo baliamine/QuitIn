@@ -8,7 +8,14 @@ import { ApplicationStatus, JobStatus, UserRole } from '@prisma/client';
 import { AiService } from '../ai/ai.service';
 import { DocumentsService } from '../documents/documents.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { scoreMatch } from './match';
+import {
+  buildCvProfile,
+  CV_EXTRACT_SYSTEM,
+  type CvProfile,
+  fitJob,
+  narrativeFrom,
+  sectionFlags,
+} from './cv-profile';
 
 const ANALYSIS_SYSTEM = `You analyze recruitment text for QUITIN.
 Use only facts present in the source the user provides.
@@ -17,6 +24,8 @@ Respond in plain sentences and short bullet lists. Do not reject a candidate.`;
 
 @Injectable()
 export class RecruitmentService {
+  private readonly profileCache = new Map<string, { at: number; profile: CvProfile }>();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly documents: DocumentsService,
@@ -74,7 +83,9 @@ export class RecruitmentService {
       throw new NotFoundException('Application not found');
     }
     const cv = application.documents[0];
-    const extracted = cv ? await this.documents.readText(userId, cv.id) : { name: 'Profile only', text: '' };
+    const extracted = cv
+      ? await this.safeText(userId, cv.id, 'Profile only')
+      : { name: 'Profile only', text: '' };
     const profileText = [
       application.applicant.profile?.headline,
       application.applicant.profile?.bio,
@@ -88,19 +99,23 @@ export class RecruitmentService {
     return { ...report, advisory: 'This report is advisory. It does not change the application status.' };
   }
 
-  async recommendJobs(userId: string) {
+  async recommendJobs(userId: string, documentId?: string) {
     await this.assertRole(userId, UserRole.JOBSEEKER);
-    const source = await this.candidateSource(userId);
+    const extracted = documentId ? await this.documents.readText(userId, documentId) : null;
+    const source = extracted?.text ?? (await this.candidateSource(userId));
+    const profile = await this.profileFor(source);
     const jobs = await this.prisma.job.findMany({
       where: { status: JobStatus.OPEN },
       orderBy: { createdAt: 'desc' },
-      take: 40,
+      take: 60,
       select: {
         id: true,
         title: true,
         description: true,
         location: true,
         type: true,
+        salaryMin: true,
+        salaryMax: true,
         company: {
           select: { username: true, profile: { select: { company: true, avatarUrl: true } } },
         },
@@ -109,23 +124,26 @@ export class RecruitmentService {
     const ranked = jobs
       .map((job) => ({
         job,
-        match: scoreMatch(source, `${job.title}\n${job.description}`),
+        fit: fitJob(profile, job, source),
       }))
-      .sort((a, b) => b.match.score - a.match.score)
-      .slice(0, 8);
+      .sort((a, b) => b.fit.score - a.fit.score);
     return {
-      sourceReady: source.trim().length > 40,
+      sourceReady: source.trim().length > 40 && profile.isCv,
+      documentName: extracted?.name ?? null,
+      profile,
       jobs: ranked.map((item) => ({
         id: item.job.id,
         title: item.job.title,
         location: item.job.location,
         type: item.job.type,
+        salaryMin: item.job.salaryMin,
+        salaryMax: item.job.salaryMax,
         company: item.job.company.profile?.company || item.job.company.username,
         avatarUrl: item.job.company.profile?.avatarUrl ?? null,
-        score: item.match.score,
-        matched: item.match.matched,
-        missing: item.match.missing,
-        why: explain(item.match.matched, item.match.missing),
+        score: item.fit.score,
+        matched: item.fit.matched,
+        missing: item.fit.missing,
+        why: item.fit.why,
       })),
     };
   }
@@ -134,7 +152,7 @@ export class RecruitmentService {
     await this.assertRole(userId, UserRole.COMPANY);
     const job = await this.prisma.job.findUnique({
       where: { id: jobId },
-      select: { companyId: true, title: true, description: true },
+      select: { companyId: true, title: true, description: true, location: true },
     });
     if (!job) throw new NotFoundException('Job not found');
     if (job.companyId !== userId) throw new ForbiddenException('You do not own this job offer');
@@ -160,15 +178,10 @@ export class RecruitmentService {
         },
       },
     });
-    const jobText = `${job.title}\n${job.description}`;
     const ranked = [];
     for (const application of applications) {
       const cv = application.documents[0];
-      let cvText = '';
-      if (cv) {
-        const extracted = await this.documents.readText(userId, cv.id);
-        cvText = extracted.text;
-      }
+      const cvText = cv ? (await this.safeText(userId, cv.id)).text : '';
       const profileText = [
         application.applicant.profile?.headline,
         application.applicant.profile?.bio,
@@ -176,9 +189,12 @@ export class RecruitmentService {
       ]
         .filter(Boolean)
         .join(' ');
-      const match = scoreMatch(`${cvText}\n${profileText}`, jobText);
+      const source = `${cvText}\n${profileText}`;
+      const local = buildCvProfile('', source);
+      const match = fitJob(local, { title: job.title, description: job.description, location: job.location }, source);
       ranked.push({
         applicationId: application.id,
+        candidateId: application.applicant.id,
         username: application.applicant.username,
         headline: application.applicant.profile?.headline ?? null,
         avatarUrl: application.applicant.profile?.avatarUrl ?? null,
@@ -186,7 +202,7 @@ export class RecruitmentService {
         score: match.score,
         matched: match.matched,
         missing: match.missing,
-        why: explain(match.matched, match.missing),
+        why: match.why,
         hasCv: Boolean(cv),
       });
     }
@@ -266,12 +282,32 @@ export class RecruitmentService {
       include: {
         job: {
           include: {
-            company: { select: { username: true, profile: { select: { company: true, avatarUrl: true } } } },
+            company: {
+              select: {
+                id: true,
+                username: true,
+                profile: { select: { company: true, avatarUrl: true, headline: true, location: true, industry: true } },
+              },
+            },
+            applications: {
+              where: { applicantId: userId },
+              select: { id: true, status: true },
+              take: 1,
+            },
           },
         },
       },
     });
-    return { jobs: rows.map((row) => row.job) };
+    return {
+      jobs: rows.map((row) => {
+        const { applications, ...job } = row.job;
+        return {
+          ...job,
+          savedAt: row.createdAt.toISOString(),
+          myApplication: applications[0] ?? null,
+        };
+      }),
+    };
   }
 
   async saveCandidate(userId: string, candidateId: string) {
@@ -319,47 +355,83 @@ export class RecruitmentService {
 
   private async report(name: string, text: string, jobText: string | null) {
     const readable = text.trim().length >= 40;
-    const signals = {
-      email: /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.test(text),
-      phone: /(?:\+?\d[\d\s().-]{7,}\d)/.test(text),
-      education: /\b(education|university|bachelor|master|degree|phd)\b/i.test(text),
-      experience: /\b(experience|engineer|developer|manager|intern|worked)\b/i.test(text),
-    };
+    const profile = await this.profileFor(text);
+    const signals = sectionFlags(profile);
     const missing = readable
       ? Object.entries(signals)
           .filter(([, present]) => !present)
           .map(([key]) => key)
       : ['readable text'];
-    const match = jobText ? scoreMatch(text, jobText) : null;
-    const prompt = readable
-      ? [
-          `Document: ${name}`,
-          jobText ? `Job:\n${jobText.slice(0, 4000)}` : 'No job was provided. Review the CV on its own.',
-          `Source text:\n${text.slice(0, 8000)}`,
-          'Cover quality, missing sections, writing issues you can see, and ATS keywords that are actually present.',
-        ].join('\n\n')
-      : 'The file had no extractable text. Say that a scanned PDF cannot be analyzed and do not guess its contents.';
-    const narrative = await this.narrate(ANALYSIS_SYSTEM, prompt);
+    const fit = jobText
+      ? fitJob(
+          profile,
+          { title: jobText.split('\n')[0] ?? 'Role', description: jobText, location: '' },
+          text,
+        )
+      : null;
     return {
       documentName: name,
       readable,
       signals,
       missing,
-      match,
-      preview: text.slice(0, 1200),
-      narrative,
+      match: fit
+        ? { score: fit.score, matched: fit.matched, missing: fit.missing, basis: fit.why }
+        : null,
+      preview: text.slice(0, 1500),
+      highlights: profile.skills.slice(0, 30),
+      narrative: {
+        available: Boolean(narrativeFrom(profile)),
+        text: narrativeFrom(profile) || null,
+        error: profile.provider
+          ? null
+          : readable
+            ? 'The model did not answer, so these fields were read from the file text.'
+            : 'This file has no text layer. A scanned image cannot be analyzed.',
+        provider: profile.provider,
+      },
+      profile,
     };
+  }
+
+  private async profileFor(text: string): Promise<CvProfile> {
+    const clean = text.replace(/\s+/g, ' ').trim();
+    if (clean.length < 40) return buildCvProfile('', text);
+    const key = `${clean.length}:${clean.slice(0, 180)}:${clean.slice(-80)}`;
+    const hit = this.profileCache.get(key);
+    if (hit && Date.now() - hit.at < (hit.profile.provider ? 15 * 60 * 1000 : 60 * 1000)) {
+      return hit.profile;
+    }
+    let profile: CvProfile;
+    try {
+      const result = await this.ai.completeRecruitment(
+        CV_EXTRACT_SYSTEM,
+        `CV text:\n${text.slice(0, 14000)}`,
+        true,
+      );
+      profile = buildCvProfile(result.text, text);
+      profile.provider = result.provider;
+      if (profile.extractedBy === 'text') profile.provider = null;
+    } catch {
+      profile = buildCvProfile('', text);
+    }
+    this.profileCache.set(key, { at: Date.now(), profile });
+    if (this.profileCache.size > 40) {
+      const oldest = this.profileCache.keys().next().value;
+      if (oldest) this.profileCache.delete(oldest);
+    }
+    return profile;
   }
 
   private async narrate(system: string, prompt: string) {
     try {
-      const text = await this.ai.completePrompt(system, prompt);
-      return { available: true, text, error: null as string | null };
+      const result = await this.ai.completeRecruitment(system, prompt);
+      return { available: true, text: result.text, error: null as string | null, provider: result.provider };
     } catch (err) {
       return {
         available: false,
         text: null as string | null,
         error: err instanceof Error ? err.message : 'AI is unavailable',
+        provider: null as string | null,
       };
     }
   }
@@ -373,7 +445,8 @@ export class RecruitmentService {
             headline: true,
             bio: true,
             skills: { select: { name: true } },
-            experiences: { select: { title: true, description: true } },
+            experiences: { select: { title: true, company: true, description: true } },
+            educations: { select: { school: true, degree: true, fieldOfStudy: true } },
           },
         },
         documents: {
@@ -384,21 +457,26 @@ export class RecruitmentService {
         },
       },
     });
-    let cvText = '';
     const cv = user?.documents[0];
-    if (cv) {
-      const extracted = await this.documents.readText(userId, cv.id);
-      cvText = extracted.text;
-    }
+    const cvText = cv ? (await this.safeText(userId, cv.id)).text : '';
     return [
       cvText,
       user?.profile?.headline,
       user?.profile?.bio,
       ...(user?.profile?.skills.map((skill) => skill.name) ?? []),
-      ...(user?.profile?.experiences.map((item) => `${item.title} ${item.description ?? ''}`) ?? []),
+      ...(user?.profile?.experiences.map((item) => `${item.title} ${item.company} ${item.description ?? ''}`) ?? []),
+      ...(user?.profile?.educations.map((item) => `${item.school} ${item.degree ?? ''} ${item.fieldOfStudy ?? ''}`) ?? []),
     ]
       .filter(Boolean)
       .join('\n');
+  }
+
+  private async safeText(userId: string, documentId: string, fallbackName = '') {
+    try {
+      return await this.documents.readText(userId, documentId);
+    } catch {
+      return { name: fallbackName, mimeType: '', text: '' };
+    }
   }
 
   private async ownedJob(userId: string, jobId?: string) {
@@ -416,10 +494,4 @@ export class RecruitmentService {
     const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
     if (user?.role !== role) throw new ForbiddenException('You do not have access to this action');
   }
-}
-
-function explain(matched: string[], missing: string[]) {
-  const hit = matched.length ? `Matches words in your materials: ${matched.slice(0, 8).join(', ')}.` : 'No shared keywords were found.';
-  const gap = missing.length ? ` Not found in the profile or CV: ${missing.slice(0, 8).join(', ')}.` : '';
-  return `${hit}${gap}`;
 }

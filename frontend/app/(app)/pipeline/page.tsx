@@ -94,8 +94,8 @@ export default function PipelinePage() {
       </div>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
         {BOARD_COLUMNS.map((status) => (
-          <div key={status} className="rounded-xl bg-elevated px-3 py-2">
-            <p className="truncate text-[11px] text-subtle">{APPLICATION_LABELS[status]}</p>
+          <div key={status} className={`rounded-xl px-3 py-2 ${STATUS_CHIP[status]}`}>
+            <p className="truncate text-[11px] font-medium">{APPLICATION_LABELS[status]}</p>
             <p className="text-lg font-semibold tabular-nums">{counts[status] ?? 0}</p>
           </div>
         ))}
@@ -197,7 +197,7 @@ export default function PipelinePage() {
                 if (row) void move(row, column.status);
               }}
             >
-              <h2 className="px-1 py-2 text-xs font-semibold text-foreground">
+              <h2 className={`rounded-lg px-2 py-1.5 text-xs font-semibold ${STATUS_CHIP[column.status]}`}>
                 {APPLICATION_LABELS[column.status]} · {column.items.length}
               </h2>
               <div className="space-y-2">

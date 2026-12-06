@@ -11,6 +11,7 @@ import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { UpdateProfileDto, ExperienceDto, EducationDto } from './dto/profile.dto';
+import { searchTokens } from '../common/search-text';
 
 export const PUBLIC_USER_SELECT = {
   id: true,
@@ -347,17 +348,17 @@ export class UsersService {
       ? {
           AND: [
             ...base,
-            {
+            ...searchTokens(query).map((token) => ({
               OR: [
-                { username: { contains: query, mode: 'insensitive' } },
-                { profile: { is: { headline: { contains: query, mode: 'insensitive' } } } },
-                { profile: { is: { bio: { contains: query, mode: 'insensitive' } } } },
-                { profile: { is: { company: { contains: query, mode: 'insensitive' } } } },
-                { profile: { is: { industry: { contains: query, mode: 'insensitive' } } } },
-                { profile: { is: { location: { contains: query, mode: 'insensitive' } } } },
-                { profile: { is: { skills: { some: { name: { contains: query, mode: 'insensitive' } } } } } },
+                { username: { contains: token, mode: 'insensitive' as const } },
+                { profile: { is: { headline: { contains: token, mode: 'insensitive' as const } } } },
+                { profile: { is: { bio: { contains: token, mode: 'insensitive' as const } } } },
+                { profile: { is: { company: { contains: token, mode: 'insensitive' as const } } } },
+                { profile: { is: { industry: { contains: token, mode: 'insensitive' as const } } } },
+                { profile: { is: { location: { contains: token, mode: 'insensitive' as const } } } },
+                { profile: { is: { skills: { some: { name: { contains: token, mode: 'insensitive' as const } } } } } },
               ],
-            },
+            })),
           ],
         }
       : { AND: base };

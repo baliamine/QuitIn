@@ -9,6 +9,7 @@ import { AttachmentType, PostVisibility, Prisma, ReactionType } from '@prisma/cl
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { ConversationsService } from '../conversations/conversations.service';
+import { searchTokens } from '../common/search-text';
 import {
   AttachmentDto,
   CreateCommentDto,
@@ -597,7 +598,14 @@ export class PostsService {
     const query = (q ?? '').trim();
     const base = await this.visibilityWhere(currentUserId);
     const where: Prisma.PostWhereInput = query
-      ? { AND: [base, { content: { contains: query, mode: 'insensitive' } }] }
+      ? {
+          AND: [
+            base,
+            ...searchTokens(query).map((token) => ({
+              content: { contains: token, mode: 'insensitive' as const },
+            })),
+          ],
+        }
       : base;
 
     const posts = await this.prisma.post.findMany({

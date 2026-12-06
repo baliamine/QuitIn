@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/Input';
 import { OAuthButtons } from '@/components/auth/OAuthButtons';
 import { useToast } from '@/components/ui/Toast';
 import { useAuth } from '@/hooks/useAuth';
+import { useLocale } from '@/components/i18n/LocaleProvider';
 import { ApiError } from '@/lib/api';
 import { cn } from '@/lib/utils';
 
@@ -41,6 +42,8 @@ const STRENGTH_COLORS = [
 
 export function RegisterForm() {
   const { register } = useAuth();
+  const { t } = useLocale();
+  const a = t.auth;
   const toast = useToast();
   const router = useRouter();
   const [form, setForm] = useState<FormState>({
@@ -132,21 +135,21 @@ export function RegisterForm() {
         />
 
         <div>
-          <p className="mb-1.5 text-sm font-medium text-foreground">I am joining as</p>
+          <p className="mb-1.5 text-sm font-medium text-foreground">{a.joining}</p>
           <div className="grid grid-cols-2 gap-2">
             {(
               [
                 {
                   value: 'JOBSEEKER',
-                  label: 'Job seeker',
-                  hint: 'Find and apply to jobs',
+                  label: a.seeker,
+                  hint: a.seekerHint,
                   active: 'border-role-jobseeker-border bg-role-jobseeker text-role-jobseeker-foreground',
                   idle: 'border-role-jobseeker-border/50 bg-role-jobseeker/30 hover:bg-role-jobseeker/50',
                 },
                 {
                   value: 'COMPANY',
-                  label: 'Company',
-                  hint: 'Post and manage jobs',
+                  label: a.company,
+                  hint: a.companyHint,
                   active: 'border-role-company-border bg-role-company text-role-company-foreground',
                   idle: 'border-role-company-border/50 bg-role-company/30 hover:bg-role-company/50',
                 },

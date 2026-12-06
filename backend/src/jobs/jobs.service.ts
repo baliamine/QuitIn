@@ -9,6 +9,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { MailQueueService } from '../mail/mail-queue.service';
 import { pageParams } from '../common/pagination';
+import { searchTokens } from '../common/search-text';
 import { CreateJobDto, UpdateJobDto } from './dto/job.dto';
 
 const COMPANY_SELECT = {
@@ -156,11 +157,15 @@ export class JobsService {
       ...(blocked.length ? { companyId: { notIn: blocked } } : {}),
       ...(q
         ? {
-            OR: [
-              { title: { contains: q, mode: 'insensitive' } },
-              { description: { contains: q, mode: 'insensitive' } },
-              { location: { contains: q, mode: 'insensitive' } },
-            ],
+            AND: searchTokens(q).map((token) => ({
+              OR: [
+                { title: { contains: token, mode: 'insensitive' as const } },
+                { description: { contains: token, mode: 'insensitive' as const } },
+                { location: { contains: token, mode: 'insensitive' as const } },
+                { company: { username: { contains: token, mode: 'insensitive' as const } } },
+                { company: { profile: { is: { company: { contains: token, mode: 'insensitive' as const } } } } },
+              ],
+            })),
           }
         : {}),
       ...(location ? { location: { contains: location, mode: 'insensitive' } } : {}),

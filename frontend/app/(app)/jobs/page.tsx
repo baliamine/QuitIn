@@ -6,9 +6,11 @@ import { Avatar } from '@/components/ui/Avatar';
 import { Button, buttonClasses } from '@/components/ui/Button';
 import { Badge, EmptyState } from '@/components/ui/Feedback';
 import { Input } from '@/components/ui/Input';
+import { letterPlain } from '@/components/jobs/CoverLetterEditor';
 import { JobCard } from '@/components/jobs/JobCard';
 import { APPLICATION_LABELS, STATUS_CHIP } from '@/lib/applicationStatus';
 import { useAuth } from '@/hooks/useAuth';
+import { useLocale } from '@/components/i18n/LocaleProvider';
 import { jobsService } from '@/lib/services';
 import { cn, timeAgo } from '@/lib/utils';
 import type { ApplicationStatus, Job, JobApplication, JobType } from '@/types';
@@ -104,12 +106,12 @@ function JobSkeleton() {
 }
 
 function ApplicationCard({ application }: { application: JobApplication }) {
+  const { t } = useLocale();
   const job = application.job;
   const companyName =
     job?.company.profile?.company ||
     (job?.company.username ? `@${job.company.username}` : 'Company');
-  const reviewed = application.status !== 'PENDING';
-  const decided = application.status === 'ACCEPTED' || application.status === 'REJECTED';
+  const reviewed = application.status !== 'PENDING' && application.status !== 'DRAFT';
 
   return (
     <article className="rounded-xl border border-border bg-surface p-4 transition-colors hover:border-strong">
@@ -136,41 +138,21 @@ function ApplicationCard({ application }: { application: JobApplication }) {
               </p>
             </div>
             <Badge className={STATUS_STYLES[application.status]}>
-              {APPLICATION_LABELS[application.status]}
+              {t.status[application.status]}
             </Badge>
           </div>
 
           {application.coverLetter && (
-            <p className="mt-3 line-clamp-2 text-sm text-muted">{application.coverLetter}</p>
+            <p className="mt-3 line-clamp-2 text-sm text-muted">{letterPlain(application.coverLetter)}</p>
           )}
 
           <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-3 text-xs">
-            <span className="font-medium text-success">Submitted</span>
-            <span className="text-subtle" aria-hidden>
-              →
+            <span className="status-chip status-submitted rounded-full px-2 py-0.5">Submitted</span>
+            <span className={`status-chip rounded-full px-2 py-0.5 ${reviewed ? 'status-viewed' : 'status-draft'}`}>
+              Viewed
             </span>
-            <span className={reviewed ? 'font-medium text-foreground' : 'text-subtle'}>Viewed</span>
-            <span className="text-subtle" aria-hidden>
-              →
-            </span>
-            <span
-              className={cn(
-                decided ? 'font-medium text-foreground' : 'text-subtle',
-                application.status === 'ACCEPTED' && 'text-success',
-                application.status === 'REJECTED' && 'text-danger',
-              )}
-            >
-              {application.status === 'ACCEPTED'
-                ? 'Offer'
-                : application.status === 'REJECTED'
-                  ? 'Rejected'
-                  : application.status === 'WITHDRAWN'
-                    ? 'Withdrawn'
-                    : application.status === 'INTERVIEW'
-                      ? 'Interview'
-                      : application.status === 'SHORTLISTED'
-                        ? 'Shortlisted'
-                        : 'Decision'}
+            <span className={`rounded-full px-2 py-0.5 ${STATUS_STYLES[application.status]}`}>
+              {t.status[application.status]}
             </span>
 
             <span className="ml-auto flex items-center gap-3">
@@ -200,6 +182,7 @@ function ApplicationCard({ application }: { application: JobApplication }) {
 
 export default function JobsPage() {
   const { user } = useAuth();
+  const { t } = useLocale();
   const isCompany = user?.role === 'COMPANY';
   const [tab, setTab] = useState<Tab>('browse');
   const [jobs, setJobs] = useState<Job[]>([]);
@@ -328,17 +311,13 @@ export default function JobsPage() {
     <div className="mx-auto w-full max-w-4xl space-y-5">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-accent">Opportunities</p>
-          <h1 className="mt-1 text-2xl font-bold text-foreground">Jobs</h1>
-          <p className="mt-1 text-sm text-muted">
-            {isCompany
-              ? 'Publish roles, review applicants and grow your team.'
-              : 'Find your next role and track every application in one place.'}
-          </p>
+          <p className="text-xs font-semibold uppercase tracking-wider text-accent">{t.jobs.kicker}</p>
+          <h1 className="mt-1 text-2xl font-bold text-foreground">{t.jobs.title}</h1>
+          <p className="mt-1 text-sm text-muted">{isCompany ? t.jobs.companyLead : t.jobs.seekerLead}</p>
         </div>
         {isCompany && (
           <Link href="/jobs/new" className={buttonClasses('primary', 'md', 'shrink-0')}>
-            Post a job
+            {t.jobs.post}
           </Link>
         )}
       </div>
@@ -356,7 +335,7 @@ export default function JobsPage() {
                 : 'border-transparent text-muted hover:text-foreground',
             )}
           >
-            {item === 'browse' ? 'Browse jobs' : item === 'postings' ? 'My postings' : 'My applications'}
+            {item === 'browse' ? t.jobs.browse : item === 'postings' ? t.jobs.postings : t.jobs.mine}
             {item === 'applications' && applications.length > 0 && (
               <span className="ml-1.5 rounded-full bg-elevated px-1.5 py-0.5 text-[10px] text-muted">
                 {applications.length}
@@ -378,8 +357,8 @@ export default function JobsPage() {
               <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-subtle" />
               <Input
                 name="q"
-                aria-label="Search jobs"
-                placeholder="Job title, company or keyword"
+                aria-label={t.jobs.keyword}
+                placeholder={t.jobs.keyword}
                 className="pl-9"
                 value={filters.q}
                 onChange={(event) => setFilters((current) => ({ ...current, q: event.target.value }))}
@@ -389,8 +368,8 @@ export default function JobsPage() {
               <PinIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-subtle" />
               <Input
                 name="location"
-                aria-label="Filter by location"
-                placeholder="Location"
+                aria-label={t.jobs.location}
+                placeholder={t.jobs.location}
                 className="pl-9"
                 value={filters.location}
                 onChange={(event) =>
@@ -399,37 +378,37 @@ export default function JobsPage() {
               />
             </div>
             <select
-              aria-label="Job type"
+              aria-label={t.jobs.type}
               value={type}
               onChange={(event) => setType(event.target.value as JobType | '')}
               className={selectClass}
             >
               {TYPES.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
+                <option key={option.value || 'all'} value={option.value}>
+                  {option.value ? t.jobType[option.value] : t.jobType.all}
                 </option>
               ))}
             </select>
             <select
-              aria-label="Sort jobs"
+              aria-label={t.jobs.sort}
               value={sort}
               onChange={(event) => setSort(event.target.value as JobSort)}
               className={selectClass}
             >
               {SORTS.map((option) => (
                 <option key={option.value} value={option.value}>
-                  {option.label}
+                  {t.jobs[option.value]}
                 </option>
               ))}
             </select>
           </div>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs text-subtle">
-              {loading ? 'Searching…' : `${jobs.length} role${jobs.length === 1 ? '' : 's'} found`}
+              {loading ? t.jobs.searching : t.jobs.found(jobs.length)}
             </p>
             {activeFilterCount > 0 && (
               <Button variant="ghost" size="sm" onClick={resetBrowseFilters}>
-                Clear filters ({activeFilterCount})
+                {t.jobs.clearFilters(activeFilterCount)}
               </Button>
             )}
           </div>
@@ -492,7 +471,7 @@ export default function JobsPage() {
             />
           </div>
           <select
-            aria-label="Application status"
+            aria-label={t.applications.filter}
             value={applicationStatus}
             onChange={(event) =>
               setApplicationStatus(event.target.value as ApplicationStatus | '')
@@ -500,8 +479,8 @@ export default function JobsPage() {
             className={cn(selectClass, 'sm:w-44')}
           >
             {APPLICATION_STATUSES.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
+              <option key={option.value || 'all'} value={option.value}>
+                {option.value ? t.status[option.value] : t.jobs.allStatuses}
               </option>
             ))}
           </select>

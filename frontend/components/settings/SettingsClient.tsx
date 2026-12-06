@@ -13,20 +13,13 @@ import { PROFILE_IMAGE_ACCEPT, validateProfileImage } from '@/lib/imageUpload';
 import { dispatchProfileUpdated } from '@/lib/profileEvents';
 import { applyTheme, getTheme, THEME_CHANGE_EVENT, type Theme } from '@/lib/theme';
 import { useAuth } from '@/hooks/useAuth';
+import { useLocale } from '@/components/i18n/LocaleProvider';
 import { cn, formatMonthYear } from '@/lib/utils';
 import type { Education, Experience, User } from '@/types';
 
 type SettingsTab = 'profile' | 'privacy' | 'security' | 'appearance' | 'danger';
 
 const TABS: SettingsTab[] = ['profile', 'privacy', 'security', 'appearance', 'danger'];
-
-const TAB_LABELS: Record<SettingsTab, string> = {
-  profile: 'Profile',
-  privacy: 'Privacy',
-  security: 'Security',
-  appearance: 'Appearance',
-  danger: 'Danger zone',
-};
 
 const USERNAME_PATTERN = /^[a-z0-9._-]{3,30}$/;
 
@@ -73,6 +66,7 @@ function CalendarConnect() {
 
 export function SettingsClient() {
   const { user, refresh, logout } = useAuth();
+  const { t } = useLocale();
   const searchParams = useSearchParams();
   const toast = useToast();
   const [tab, setTab] = useState<SettingsTab>('profile');
@@ -429,11 +423,9 @@ export function SettingsClient() {
         <div className="pointer-events-none absolute -right-16 -top-20 h-52 w-52 rounded-full bg-accent/20 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-24 left-1/3 h-40 w-40 rounded-full bg-fuchsia-500/10 blur-3xl" />
         <div className="relative">
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-accent">Account</p>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-foreground">Settings</h1>
-          <p className="mt-1 text-sm text-muted">
-            Manage your profile, privacy, security and how QUITIN looks for you.
-          </p>
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-accent">{t.nav.account}</p>
+          <h1 className="mt-1 text-2xl font-bold tracking-tight text-foreground">{t.settings.title}</h1>
+          <p className="mt-1 text-sm text-muted">{t.settings.lead}</p>
         </div>
       </div>
 
@@ -451,7 +443,7 @@ export function SettingsClient() {
               value === 'danger' && tab !== value && 'hover:text-danger',
             )}
           >
-            {TAB_LABELS[value]}
+            {t.settings[value]}
           </button>
         ))}
       </div>
@@ -916,11 +908,8 @@ export function SettingsClient() {
 
       {tab === 'appearance' && (
         <Card>
-          <CardHeader title="Appearance" />
-          <p className="mb-4 text-sm text-muted">
-            Choose how QUITIN looks. Your choice is saved on this device and follows both the dark
-            and light themes.
-          </p>
+          <CardHeader title={t.settings.appearance} />
+          <p className="mb-4 text-sm text-muted">{t.settings.appearanceLead}</p>
           <div className="grid gap-3 sm:grid-cols-2">
             {(['dark', 'light'] as const).map((value) => (
               <button
@@ -961,7 +950,7 @@ export function SettingsClient() {
                   <div className="mt-4 h-6 w-20 rounded-md bg-accent" />
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-sm font-semibold capitalize text-foreground">{value}</span>
+                  <span className="text-sm font-semibold text-foreground">{t.theme[value]}</span>
                   <span
                     className={cn(
                       'flex h-5 w-5 items-center justify-center rounded-full border text-[10px]',

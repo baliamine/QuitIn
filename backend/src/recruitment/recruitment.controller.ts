@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post, Query } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -60,8 +60,9 @@ export class RecruitmentController {
 
   @Roles(UserRole.JOBSEEKER)
   @Get('matches')
-  matches(@CurrentUser('id') userId: string) {
-    return this.recruitment.recommendJobs(userId);
+  matches(@CurrentUser('id') userId: string, @Query('documentId') documentId?: string) {
+    const id = typeof documentId === 'string' && documentId.trim() ? documentId.trim() : undefined;
+    return this.recruitment.recommendJobs(userId, id);
   }
 
   @Roles(UserRole.COMPANY)

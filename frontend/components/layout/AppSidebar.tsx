@@ -4,72 +4,107 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { Avatar } from '@/components/ui/Avatar';
+import { useLocale } from '@/components/i18n/LocaleProvider';
 import { useAuth } from '@/hooks/useAuth';
 import { notificationsService } from '@/lib/services';
 import { cn } from '@/lib/utils';
+import {
+  IconBell,
+  IconBriefcase,
+  IconCalendar,
+  IconChat,
+  IconHome,
+  IconKanban,
+  IconList,
+  IconPen,
+  IconPlus,
+  IconSearch,
+  IconSettings,
+  IconSpark,
+  IconStar,
+  IconUsers,
+  type NavIcon,
+} from '@/components/layout/icons';
 
-type Item = { href: string; label: string; icon: string };
+import type { Dictionary } from '@/lib/i18n/dictionary';
 
-const CANDIDATE: { title: string; items: Item[] }[] = [
+type NavKey = keyof Dictionary['nav'];
+type Item = { href: string; label: NavKey; icon: NavIcon };
+
+const CANDIDATE: { title: NavKey; items: Item[] }[] = [
   {
-    title: 'Workspace',
+    title: 'workspace',
     items: [
-      { href: '/feed', label: 'Overview', icon: '⌂' },
-      { href: '/ai/matches', label: 'Recommended jobs', icon: '✦' },
-      { href: '/jobs', label: 'Browse jobs', icon: '▤' },
-      { href: '/applications', label: 'My applications', icon: '☰' },
-      { href: '/saved', label: 'Saved jobs', icon: '☆' },
+      { href: '/feed', label: 'overview', icon: IconHome },
+      { href: '/discover', label: 'swipeJobs', icon: IconSpark },
+      { href: '/ai/matches', label: 'recommended', icon: IconSpark },
+      { href: '/jobs', label: 'browse', icon: IconBriefcase },
+      { href: '/applications', label: 'applications', icon: IconList },
+      { href: '/saved', label: 'savedJobs', icon: IconStar },
+      { href: '/search', label: 'search', icon: IconSearch },
     ],
   },
   {
-    title: 'Career',
-    items: [{ href: '/ai/cv', label: 'AI CV analyzer', icon: '✎' }],
+    title: 'career',
+    items: [{ href: '/ai/cv', label: 'cv', icon: IconPen }],
   },
   {
-    title: 'Communication',
+    title: 'communication',
     items: [
-      { href: '/messages', label: 'Messages', icon: '✉' },
-      { href: '/interviews', label: 'Interviews', icon: '◷' },
-      { href: '/notifications', label: 'Notifications', icon: '◉' },
+      { href: '/messages', label: 'messages', icon: IconChat },
+      { href: '/interviews', label: 'interviews', icon: IconCalendar },
+      { href: '/notifications', label: 'notifications', icon: IconBell },
     ],
   },
   {
-    title: 'Account',
-    items: [{ href: '/settings', label: 'Settings', icon: '⚙' }],
+    title: 'account',
+    items: [{ href: '/settings', label: 'settings', icon: IconSettings }],
   },
 ];
 
-const COMPANY: { title: string; items: Item[] }[] = [
+const COMPANY: { title: NavKey; items: Item[] }[] = [
   {
-    title: 'Workspace',
+    title: 'workspace',
     items: [
-      { href: '/feed', label: 'Overview', icon: '⌂' },
-      { href: '/jobs', label: 'Job offers', icon: '▤' },
-      { href: '/jobs/new', label: 'Post a job', icon: '+' },
-      { href: '/pipeline', label: 'Recruitment pipeline', icon: '☰' },
+      { href: '/feed', label: 'overview', icon: IconHome },
+      { href: '/jobs', label: 'jobOffers', icon: IconBriefcase },
+      { href: '/jobs/new', label: 'postJob', icon: IconPlus },
+      { href: '/pipeline', label: 'pipeline', icon: IconKanban },
     ],
   },
   {
-    title: 'Talent',
+    title: 'talentSection',
     items: [
-      { href: '/ai/matches', label: 'Candidate matching', icon: '✦' },
-      { href: '/saved', label: 'Saved candidates', icon: '☆' },
-      { href: '/assistant', label: 'Recruiter assistant', icon: '✎' },
+      { href: '/talent', label: 'swipeTalent', icon: IconUsers },
+      { href: '/ai/matches', label: 'candidateMatching', icon: IconUsers },
+      { href: '/saved', label: 'savedCandidates', icon: IconStar },
+      { href: '/assistant', label: 'assistant', icon: IconSpark },
     ],
   },
   {
-    title: 'Communication',
+    title: 'communication',
     items: [
-      { href: '/messages', label: 'Messages', icon: '✉' },
-      { href: '/interviews', label: 'Interviews', icon: '◷' },
-      { href: '/notifications', label: 'Notifications', icon: '◉' },
+      { href: '/messages', label: 'messages', icon: IconChat },
+      { href: '/interviews', label: 'interviews', icon: IconCalendar },
+      { href: '/notifications', label: 'notifications', icon: IconBell },
     ],
   },
   {
-    title: 'Account',
-    items: [{ href: '/settings', label: 'Settings', icon: '⚙' }],
+    title: 'account',
+    items: [{ href: '/settings', label: 'settings', icon: IconSettings }],
   },
 ];
+
+function isNavActive(pathname: string, href: string, hrefs: string[]) {
+  if (pathname === href) return true;
+  if (href === '/feed' || !pathname.startsWith(`${href}/`)) return false;
+  return !hrefs.some(
+    (other) =>
+      other.length > href.length &&
+      other.startsWith(`${href}/`) &&
+      (pathname === other || pathname.startsWith(`${other}/`)),
+  );
+}
 
 export function AppSidebar({
   collapsed,
@@ -84,7 +119,9 @@ export function AppSidebar({
 }) {
   const pathname = usePathname();
   const { user } = useAuth();
+  const { t } = useLocale();
   const sections = user?.role === 'COMPANY' ? COMPANY : CANDIDATE;
+  const hrefs = sections.flatMap((section) => section.items.map((item) => item.href));
   const [unread, setUnread] = useState(0);
   const [groups, setGroups] = useState<Record<string, boolean>>({});
 
@@ -108,7 +145,8 @@ export function AppSidebar({
       <div className="flex h-full flex-col">
         <div className={cn('flex items-center gap-2 px-3 py-4', compact ? 'justify-center' : 'justify-between')}>
           {!compact && (
-            <Link href="/feed" className="text-lg font-bold tracking-tight text-foreground">
+            <Link href="/feed" className="flex items-center gap-2 text-lg font-bold tracking-tight text-foreground">
+              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--lavender-bg)] text-sm text-[var(--lavender-fg)]">Q</span>
               QUITIN
             </Link>
           )}
@@ -116,10 +154,12 @@ export function AppSidebar({
             type="button"
             onClick={onToggle}
             className="hidden h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-elevated hover:text-foreground md:inline-flex"
-            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-label={collapsed ? t.nav.expand : t.nav.collapse}
+            title={collapsed ? t.nav.expand : t.nav.collapse}
           >
-            {collapsed ? '»' : '«'}
+            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
+              <path d={collapsed ? 'm9 6 6 6-6 6' : 'm15 6-6 6 6 6'} strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
           </button>
         </div>
         <nav aria-label="Primary" className="flex-1 space-y-4 overflow-y-auto px-2 pb-3">
@@ -132,33 +172,37 @@ export function AppSidebar({
                   aria-expanded={!groups[section.title]}
                   onClick={() => setGroups((current) => ({ ...current, [section.title]: !current[section.title] }))}
                 >
-                  {section.title}
+                  {t.nav[section.title]}
                   <span aria-hidden>{groups[section.title] ? '+' : '–'}</span>
                 </button>
               )}
               {!groups[section.title] && (
                 <ul className="mt-1 space-y-0.5">
                   {section.items.map((item) => {
-                    const active = pathname === item.href || (item.href !== '/feed' && pathname.startsWith(`${item.href}/`));
+                    const active = isNavActive(pathname, item.href, hrefs);
                     const badge = item.href === '/notifications' ? unread : 0;
+                    const Icon = item.icon;
                     return (
                       <li key={item.href}>
                         <Link
                           href={item.href}
-                          title={compact ? item.label : undefined}
+                          title={compact ? t.nav[item.label] : undefined}
+                          aria-current={active ? 'page' : undefined}
                           className={cn(
-                            'flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm transition-colors',
-                            compact && 'justify-center',
-                            active ? 'bg-accent/30 font-medium text-foreground' : 'text-muted hover:bg-elevated hover:text-foreground',
+                            'flex items-center gap-2.5 rounded-lg px-2 py-2 text-sm transition-colors',
+                            compact && 'justify-center px-0',
+                            active
+                              ? 'bg-[var(--lavender-bg)] font-medium text-[var(--lavender-fg)]'
+                              : 'text-muted hover:bg-elevated hover:text-foreground',
                           )}
                         >
-                          <span className="relative w-4 text-center text-xs" aria-hidden>
-                            {item.icon}
+                          <span className="relative" aria-hidden>
+                            <Icon className="h-4 w-4" />
                             {compact && badge > 0 && (
                               <span className="absolute -right-1 -top-1 h-1.5 w-1.5 rounded-full bg-accent" />
                             )}
                           </span>
-                          {!compact && <span className="truncate">{item.label}</span>}
+                          {!compact && <span className="truncate">{t.nav[item.label]}</span>}
                           {!compact && badge > 0 && (
                             <span className="ml-auto rounded-full bg-accent px-1.5 text-[10px] font-semibold text-accent-foreground">
                               {badge > 9 ? '9+' : badge}

@@ -42,6 +42,44 @@
     --c-accent-foreground: 20 28 40;
     --cyan-bg: #163246;
     --cyan-fg: #90d7ff;
+    --amber-bg: #3d3218;
+    --amber-fg: #f3c97a;
+    --st-draft-bg: #2c2a38;
+    --st-draft-fg: #c4c0d4;
+    --st-submitted-bg: #3d3218;
+    --st-submitted-fg: #f3c97a;
+    --st-viewed-bg: #1d2e45;
+    --st-viewed-fg: #9cc7f2;
+    --st-shortlisted-bg: #2d2650;
+    --st-shortlisted-fg: #c4b5fd;
+    --st-interview-bg: #3f2a20;
+    --st-interview-fg: #f5b88f;
+    --st-interview-done-bg: #34243f;
+    --st-interview-done-fg: #e0b3f5;
+    --st-offer-bg: #163246;
+    --st-offer-fg: #90d7ff;
+    --st-hired-bg: #1b3a30;
+    --st-hired-fg: #8eddb8;
+    --st-rejected-bg: #40212f;
+    --st-rejected-fg: #f2a5c0;
+    --st-withdrawn-bg: #2a2d36;
+    --st-withdrawn-fg: #b7becb;
+    --st-open-bg: #1a3330;
+    --st-open-fg: #9ee0c8;
+    --st-closed-bg: #2a2d36;
+    --st-closed-fg: #b7becb;
+    --st-scheduled-bg: #3f2a20;
+    --st-scheduled-fg: #f5b88f;
+    --st-completed-bg: #1b3a30;
+    --st-completed-fg: #8eddb8;
+    --st-cancelled-bg: #40212f;
+    --st-cancelled-fg: #f2a5c0;
+    --st-rsvp-pending-bg: #3d3218;
+    --st-rsvp-pending-fg: #f3c97a;
+    --st-rsvp-accepted-bg: #1b3a30;
+    --st-rsvp-accepted-fg: #8eddb8;
+    --st-rsvp-declined-bg: #40212f;
+    --st-rsvp-declined-fg: #f2a5c0;
     --c-role-company: 63 42 32;
     --c-role-company-foreground: 245 184 143;
     --c-role-company-border: 90 62 46;
@@ -104,6 +142,42 @@
     --cyan-fg: #083c5d;
     --amber-bg: #fff4d6;
     --amber-fg: #7a4e00;
+    --st-draft-bg: #eceaf3;
+    --st-draft-fg: #5c5874;
+    --st-submitted-bg: #fff1d6;
+    --st-submitted-fg: #8a5a00;
+    --st-viewed-bg: #dcebfc;
+    --st-viewed-fg: #2f6fae;
+    --st-shortlisted-bg: #e6ddfb;
+    --st-shortlisted-fg: #5538c2;
+    --st-interview-bg: #ffe6d5;
+    --st-interview-fg: #b85a1f;
+    --st-interview-done-bg: #f3e4ff;
+    --st-interview-done-fg: #7a3e9d;
+    --st-offer-bg: #d7f3ff;
+    --st-offer-fg: #083c5d;
+    --st-hired-bg: #d9f5e8;
+    --st-hired-fg: #1d6b48;
+    --st-rejected-bg: #ffdde8;
+    --st-rejected-fg: #9f2758;
+    --st-withdrawn-bg: #e7e9ee;
+    --st-withdrawn-fg: #4d5566;
+    --st-open-bg: #d7f6ea;
+    --st-open-fg: #1d6b48;
+    --st-closed-bg: #e7e9ee;
+    --st-closed-fg: #4d5566;
+    --st-scheduled-bg: #ffe6d5;
+    --st-scheduled-fg: #b85a1f;
+    --st-completed-bg: #d9f5e8;
+    --st-completed-fg: #1d6b48;
+    --st-cancelled-bg: #ffdde8;
+    --st-cancelled-fg: #9f2758;
+    --st-rsvp-pending-bg: #fff1d6;
+    --st-rsvp-pending-fg: #8a5a00;
+    --st-rsvp-accepted-bg: #d9f5e8;
+    --st-rsvp-accepted-fg: #1d6b48;
+    --st-rsvp-declined-bg: #ffdde8;
+    --st-rsvp-declined-fg: #9f2758;
     --c-role-company: 255 230 213;
     --c-role-company-foreground: 184 90 31;
     --c-role-company-border: 245 184 143;
@@ -150,41 +224,79 @@
   }
 
   .status-chip {
-    border-color: transparent;
+    border-color: transparent !important;
     font-weight: 600;
   }
+  .status-draft {
+    background: var(--st-draft-bg) !important;
+    color: var(--st-draft-fg) !important;
+  }
   .status-submitted {
-    background: var(--amber-bg, var(--blue-bg));
-    color: var(--amber-fg, var(--blue-fg));
+    background: var(--st-submitted-bg) !important;
+    color: var(--st-submitted-fg) !important;
   }
   .status-viewed {
-    background: var(--lavender-bg);
-    color: var(--lavender-fg);
+    background: var(--st-viewed-bg) !important;
+    color: var(--st-viewed-fg) !important;
   }
   .status-shortlisted {
-    background: var(--lavender-bg);
-    color: var(--lavender-fg);
+    background: var(--st-shortlisted-bg) !important;
+    color: var(--st-shortlisted-fg) !important;
   }
-  .status-interview,
+  .status-interview {
+    background: var(--st-interview-bg) !important;
+    color: var(--st-interview-fg) !important;
+  }
   .status-interview-done {
-    background: var(--peach-bg);
-    color: var(--peach-fg);
+    background: var(--st-interview-done-bg) !important;
+    color: var(--st-interview-done-fg) !important;
   }
   .status-offer {
-    background: var(--cyan-bg);
-    color: var(--cyan-fg);
+    background: var(--st-offer-bg) !important;
+    color: var(--st-offer-fg) !important;
   }
   .status-hired {
-    background: var(--mint-bg);
-    color: var(--mint-fg);
+    background: var(--st-hired-bg) !important;
+    color: var(--st-hired-fg) !important;
   }
   .status-rejected {
-    background: var(--blush-bg);
-    color: var(--blush-fg);
+    background: var(--st-rejected-bg) !important;
+    color: var(--st-rejected-fg) !important;
   }
-  .status-draft,
   .status-withdrawn {
-    background: rgb(var(--c-elevated));
-    color: rgb(var(--c-subtle));
+    background: var(--st-withdrawn-bg) !important;
+    color: var(--st-withdrawn-fg) !important;
+  }
+  .status-open {
+    background: var(--st-open-bg) !important;
+    color: var(--st-open-fg) !important;
+  }
+  .status-closed {
+    background: var(--st-closed-bg) !important;
+    color: var(--st-closed-fg) !important;
+  }
+  .status-scheduled {
+    background: var(--st-scheduled-bg) !important;
+    color: var(--st-scheduled-fg) !important;
+  }
+  .status-completed {
+    background: var(--st-completed-bg) !important;
+    color: var(--st-completed-fg) !important;
+  }
+  .status-cancelled {
+    background: var(--st-cancelled-bg) !important;
+    color: var(--st-cancelled-fg) !important;
+  }
+  .status-rsvp-pending {
+    background: var(--st-rsvp-pending-bg) !important;
+    color: var(--st-rsvp-pending-fg) !important;
+  }
+  .status-rsvp-accepted {
+    background: var(--st-rsvp-accepted-bg) !important;
+    color: var(--st-rsvp-accepted-fg) !important;
+  }
+  .status-rsvp-declined {
+    background: var(--st-rsvp-declined-bg) !important;
+    color: var(--st-rsvp-declined-fg) !important;
   }
 }

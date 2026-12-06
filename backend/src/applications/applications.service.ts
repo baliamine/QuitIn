@@ -19,6 +19,7 @@ import { APPLICATION_UPDATED, notificationEvents } from '../notifications/notifi
 import { DocumentsService } from '../documents/documents.service';
 import { MailQueueService } from '../mail/mail-queue.service';
 import { pageParams } from '../common/pagination';
+import { searchTokens } from '../common/search-text';
 import { assertTransition, COMPANY_TRANSITIONS } from './transitions';
 import {
   ApplicationMessageDto,
@@ -242,7 +243,7 @@ export class ApplicationsService {
       this.prisma.jobApplication.findMany({
         where: scope,
         orderBy: { updatedAt: 'desc' },
-        take: 5,
+        take: 3,
         select: {
           id: true,
           status: true,
@@ -366,13 +367,15 @@ export class ApplicationsService {
       ...(status ? { status } : {}),
       ...(q
         ? {
-            job: {
-              OR: [
-                { title: { contains: q, mode: 'insensitive' } },
-                { company: { username: { contains: q, mode: 'insensitive' } } },
-                { company: { profile: { is: { company: { contains: q, mode: 'insensitive' } } } } },
-              ],
-            },
+            AND: searchTokens(q).map((token) => ({
+              job: {
+                OR: [
+                  { title: { contains: token, mode: 'insensitive' as const } },
+                  { company: { username: { contains: token, mode: 'insensitive' as const } } },
+                  { company: { profile: { is: { company: { contains: token, mode: 'insensitive' as const } } } } },
+                ],
+              },
+            })),
           }
         : {}),
     };

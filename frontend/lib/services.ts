@@ -450,33 +450,28 @@ export const recruitmentService = {
       { documentId, section },
     ),
   analyzeApplication: (id: string) => api.post<CvReport>(`/recruitment/applications/${id}/analyze`, {}),
-  matches: () =>
-    api.get<{
-      sourceReady: boolean;
-      jobs: {
-        id: string;
-        title: string;
-        location: string;
-        company: string;
-        score: number;
-        matched: string[];
-        missing: string[];
-        why: string;
-      }[];
-    }>('/recruitment/matches'),
+  matches: (documentId?: string) => {
+    const qs = new URLSearchParams();
+    if (documentId) qs.set('documentId', documentId);
+    const query = qs.toString();
+    return api.get<JobMatches>(`/recruitment/matches${query ? `?${query}` : ''}`);
+  },
   rank: (jobId: string) =>
     api.get<{
       title: string;
       advisory: string;
       applicants: {
         applicationId: string;
+        candidateId: string;
         username: string;
         headline: string | null;
+        avatarUrl: string | null;
         status: ApplicationStatus;
         score: number;
         why: string;
         matched: string[];
         missing: string[];
+        hasCv: boolean;
       }[];
     }>(`/recruitment/jobs/${jobId}/rank`),
   assist: (input: { task: string; jobId?: string; applicationId?: string; text?: string }) =>
@@ -484,7 +479,7 @@ export const recruitmentService = {
       '/recruitment/assist',
       input,
     ),
-  savedJobs: () => api.get<{ jobs: Job[] }>('/recruitment/saved/jobs'),
+  savedJobs: () => api.get<{ jobs: (Job & { savedAt?: string })[] }>('/recruitment/saved/jobs'),
   saveJob: (jobId: string) => api.post(`/recruitment/saved/jobs/${jobId}`, {}),
   unsaveJob: (jobId: string) => api.delete(`/recruitment/saved/jobs/${jobId}`),
   savedCandidates: () =>
@@ -495,6 +490,41 @@ export const recruitmentService = {
   unsaveCandidate: (candidateId: string) => api.delete(`/recruitment/saved/candidates/${candidateId}`),
 };
 
+export interface CvExperience {
+  title: string;
+  company: string;
+  location: string | null;
+  start: string | null;
+  end: string | null;
+  bullets: string[];
+}
+
+export interface CvProfile {
+  fullName: string | null;
+  headline: string | null;
+  email: string | null;
+  phone: string | null;
+  location: string | null;
+  links: string[];
+  summary: string | null;
+  experience: CvExperience[];
+  education: { school: string; degree: string | null; field: string | null; start: string | null; end: string | null }[];
+  skills: string[];
+  languages: { name: string; level: string | null }[];
+  certifications: string[];
+  projects: { name: string; description: string | null; technologies: string[] }[];
+  seniority: string | null;
+  yearsExperience: number | null;
+  targetRoles: string[];
+  bestRole: string | null;
+  ats: { score: number; strengths: string[]; issues: string[]; keywordTips: string[] };
+  provider: string | null;
+  extractedBy: 'model' | 'text';
+  isCv?: boolean;
+  documentKind?: string | null;
+  rejectReason?: string | null;
+}
+
 export interface CvReport {
   documentName: string;
   readable: boolean;
@@ -502,8 +532,29 @@ export interface CvReport {
   missing: string[];
   match: { score: number; matched: string[]; missing: string[]; basis: string } | null;
   preview: string;
-  narrative: { available: boolean; text: string | null; error: string | null };
+  highlights?: string[];
+  narrative: { available: boolean; text: string | null; error: string | null; provider?: string | null };
   advisory?: string;
+  profile?: CvProfile;
+}
+
+export interface JobMatches {
+  sourceReady: boolean;
+  documentName: string | null;
+  profile: CvProfile;
+  jobs: {
+    id: string;
+    title: string;
+    location: string;
+    type: 'FULL_TIME' | 'PART_TIME' | 'CONTRACT' | 'INTERNSHIP';
+    salaryMin: number | null;
+    salaryMax: number | null;
+    company: string;
+    score: number;
+    matched: string[];
+    missing: string[];
+    why: string;
+  }[];
 }
 
 export const calendarService = {
@@ -552,6 +603,8 @@ export const notificationsService = {
   unreadCount: () => api.get<{ count: number }>('/notifications/unread-count'),
   markRead: (id: string) => api.patch(`/notifications/${id}/read`),
   markAllRead: () => api.post<{ success: boolean }>('/notifications/read-all'),
+  remove: (id: string) => api.delete<{ success: boolean }>(`/notifications/${id}`),
+  removeAll: () => api.delete<{ success: boolean; count: number }>('/notifications'),
 };
 
 export const aiService = {
