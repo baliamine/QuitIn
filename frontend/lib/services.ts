@@ -24,8 +24,6 @@ import type {
   User,
 } from '@/types';
 
-export const API_ORIGIN = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
-
 export const authService = {
   async register(input: {
     name: string;
@@ -80,7 +78,9 @@ export const authService = {
     }>('/auth/change-email', { email, currentPassword }),
   confirmEmailChange: (token: string) =>
     api.post<{ success: boolean; email: string }>('/auth/change-email/confirm', { token }),
-  oauthUrl: (provider: 'google' | 'facebook') => `${API_ORIGIN}/api/auth/oauth/${provider}`,
+  // Same-origin so production does not send the browser to localhost.
+  // Next.js proxies /api to BACKEND_URL.
+  oauthUrl: (provider: 'google' | 'facebook') => `/api/auth/oauth/${provider}`,
 };
 
 export const usersService = {
