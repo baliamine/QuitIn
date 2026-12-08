@@ -4,19 +4,19 @@ import { DocumentKind } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { existsSync, mkdirSync } from 'fs';
 import { diskStorage } from 'multer';
-import { extname, join } from 'path';
+import { extname } from 'path';
 import type { Response } from 'express';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Public } from '../common/decorators/public.decorator';
+import { privateStorageDir } from '../common/paths';
 import { DOCUMENT_MAX_BYTES, DocumentsService, StoredUpload } from './documents.service';
-
-const PRIVATE_DIR = join(process.cwd(), 'storage', 'private');
 
 function storage() {
   return diskStorage({
     destination: (_req, _file, cb) => {
-      if (!existsSync(PRIVATE_DIR)) mkdirSync(PRIVATE_DIR, { recursive: true });
-      cb(null, PRIVATE_DIR);
+      const dir = privateStorageDir();
+      if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
+      cb(null, dir);
     },
     filename: (_req, file, cb) => {
       const extension = extname(file.originalname || '').toLowerCase();

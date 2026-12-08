@@ -9,9 +9,11 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { randomBytes } from 'crypto';
-import { readFileSync, statSync } from 'fs';
-import { basename, join } from 'path';
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { AttachmentType, Prisma } from '@prisma/client';
+import { uploadsDir } from '../common/paths';
+import { MediaStorage } from '../common/storage/media-storage.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AiAttachmentDto } from './dto/ai.dto';
 
@@ -59,6 +61,7 @@ export class AiService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
+    private readonly media: MediaStorage,
   ) {}
 
   async listConversations(userId: string, q?: string) {
@@ -187,17 +190,17 @@ export class AiService {
   }
 
   /** Builds the current user message parts, inlining small images and text documents. */
-  private buildUserContent(
+  private async buildUserContent(
     text: string,
     attachments: { url: string; name: string; mimeType: string; type: AttachmentType }[],
-  ): string | ContentPart[] {
+  ): Promise<string | ContentPart[]> {
     const parts: ContentPart[] = [];
     const notes: string[] = [];
     let documentBudget = MAX_DOCUMENT_CHARS;
     let includedImages = 0;
 
     for (const attachment of attachments) {
-      const filePath = join(process.cwd(), 'uploads', 'files', basename(attachment.url));
+      const bytes = await this.readUpload(attachment.url);
 
       if (attachment.type === 'IMAGE') {
         if (includedImages >= MAX_IMAGES) {
@@ -205,14 +208,14 @@ export class AiService {
           continue;
         }
         try {
-          if (statSync(filePath).size > MAX_IMAGE_BYTES) {
+          if (!bytes) throw new Error('missing');
+          if (bytes.length > MAX_IMAGE_BYTES) {
             notes.push(`[Image “${attachment.name}” was too large to include.]`);
             continue;
           }
-          const base64 = readFileSync(filePath).toString('base64');
           parts.push({
             type: 'image_url',
-            image_url: { url: `data:${attachment.mimeType};base64,${base64}` },
+            image_url: { url: `data:${attachment.mimeType};base64,${bytes.toString('base64')}` },
           });
           includedImages += 1;
         } catch {
@@ -226,7 +229,8 @@ export class AiService {
         /\.(txt|md|csv)$/i.test(attachment.name);
       if (isText && documentBudget > 0) {
         try {
-          const raw = readFileSync(filePath, 'utf8').slice(0, documentBudget);
+          if (!bytes) throw new Error('missing');
+          const raw = bytes.toString('utf8').slice(0, documentBudget);
           documentBudget -= raw.length;
           notes.push(`--- Attached file: ${attachment.name} ---\n${raw}\n--- End of file ---`);
         } catch {
@@ -250,6 +254,23 @@ export class AiService {
       return parts[0].text;
     }
     return parts;
+  }
+
+  private async readUpload(url: string): Promise<Buffer | null> {
+    const relative = url.replace(/^\/uploads\//, '');
+    if (!/^(avatars|files)\/[A-Za-z0-9._-]+$/.test(relative)) return null;
+    const local = join(uploadsDir(), relative);
+    try {
+      return readFileSync(local);
+    } catch {
+      if (!this.media.enabled) return null;
+      try {
+        const file = await this.media.readPublic(relative);
+        return file.buffer;
+      } catch {
+        return null;
+      }
+    }
   }
 
   /**
@@ -474,7 +495,7 @@ export class AiService {
     }
 
     const history = this.historyFor(conversation.messages);
-    const currentContent = this.buildUserContent(trimmed, attachments);
+    const currentContent = await this.buildUserContent(trimmed, attachments);
 
     const updateData: { title?: string; updatedAt: Date } = { updatedAt: new Date() };
     if (conversation.messages.length === 0) {

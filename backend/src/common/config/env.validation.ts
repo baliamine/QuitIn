@@ -62,9 +62,14 @@ export function validateEnv(config: Record<string, unknown>): Record<string, unk
     problems.push(`PORT must be a number between 1 and 65535 (received "${port}")`);
   }
 
-  const frontendUrl = read('FRONTEND_URL', 'http://localhost:3000');
-  if (!/^https?:\/\//i.test(frontendUrl)) {
-    problems.push('FRONTEND_URL must be a full URL such as http://localhost:3000');
+  const frontendOrigins = read('FRONTEND_URL', 'http://localhost:3000')
+    .split(',')
+    .map((item) => item.trim().replace(/\/$/, ''))
+    .filter(Boolean);
+  if (frontendOrigins.length === 0 || frontendOrigins.some((item) => !/^https?:\/\//i.test(item))) {
+    problems.push(
+      'FRONTEND_URL must be a full URL such as http://localhost:3000. Separate extra origins with commas.',
+    );
   }
 
   const nodeEnv = read('NODE_ENV', 'development');
@@ -72,7 +77,32 @@ export function validateEnv(config: Record<string, unknown>): Record<string, unk
     warnings.push(`NODE_ENV="${nodeEnv}" is unusual; expected development, production or test.`);
   }
   if (nodeEnv === 'production' && jwtSecret && jwtSecret.length < 32) {
-    problems.push('JWT_SECRET should be at least 32 characters in production');
+    problems.push('JWT_SECRET must be at least 32 characters in production');
+  }
+  if (nodeEnv === 'production' && frontendOrigins.some((item) => !item.startsWith('https://'))) {
+    problems.push('FRONTEND_URL must use https in production');
+  }
+  if (nodeEnv === 'production' && databaseUrl) {
+    try {
+      const host = new URL(databaseUrl).hostname;
+      if (host === 'localhost' || host === '127.0.0.1') {
+        problems.push('DATABASE_URL must point at the hosted PostgreSQL instance in production');
+      }
+    } catch {
+      // The URL was already rejected above.
+    }
+  }
+
+  const cloudName = read('CLOUDINARY_CLOUD_NAME');
+  const cloudKey = read('CLOUDINARY_API_KEY');
+  const cloudSecret = read('CLOUDINARY_API_SECRET');
+  const cloudCount = [cloudName, cloudKey, cloudSecret].filter(Boolean).length;
+  if (nodeEnv === 'production' && cloudCount !== 3) {
+    problems.push(
+      'Production requires CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET so uploads survive deploys',
+    );
+  } else if (cloudCount !== 0 && cloudCount !== 3) {
+    problems.push('Set all three Cloudinary variables, or leave them empty to store files on local disk');
   }
 
   // --- Optional integrations --------------------------------------------
@@ -82,6 +112,11 @@ export function validateEnv(config: Record<string, unknown>): Record<string, unk
     warnings.push('Set both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or leave both empty to use ICS invitations.');
   } else if (!googleId) {
     warnings.push('Google Calendar is not configured. Interview scheduling will offer an ICS file instead.');
+  }
+  if (nodeEnv === 'production' && (googleId || read('FACEBOOK_APP_ID')) && !read('OAUTH_CALLBACK_BASE')) {
+    warnings.push(
+      'OAUTH_CALLBACK_BASE is empty. Social login needs the public API origin, for example https://your-api.onrender.com',
+    );
   }
 
   if (!read('AI_API_KEY')) {
@@ -129,7 +164,7 @@ export function validateEnv(config: Record<string, unknown>): Record<string, unk
     JWT_EXPIRES_IN: read('JWT_EXPIRES_IN', '7d'),
     COOKIE_NAME: read('COOKIE_NAME', 'quitin_token'),
     NODE_ENV: nodeEnv,
-    FRONTEND_URL: frontendUrl,
+    FRONTEND_URL: frontendOrigins[0] || 'http://localhost:3000',
     PORT: Number(port),
   };
 }

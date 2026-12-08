@@ -49,10 +49,15 @@ export class OAuthService {
   }
 
   callbackUrl(provider: OAuthProvider) {
-    const base = this.config.get<string>(
-      'OAUTH_CALLBACK_BASE',
-      `http://localhost:${this.config.get<string>('PORT', '4000')}`,
-    );
+    const configured = this.config.get<string>('OAUTH_CALLBACK_BASE', '').trim();
+    const base =
+      configured ||
+      (this.config.get<string>('NODE_ENV') === 'production'
+        ? ''
+        : `http://localhost:${this.config.get<string>('PORT', '4000')}`);
+    if (!base) {
+      throw new ServiceUnavailableException('Set OAUTH_CALLBACK_BASE to the public API origin');
+    }
     return `${base.replace(/\/$/, '')}/api/auth/oauth/${provider}/callback`;
   }
 

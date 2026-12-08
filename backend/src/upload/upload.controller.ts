@@ -2,18 +2,18 @@ import {
   BadRequestException,
   Controller,
   Post,
+  ServiceUnavailableException,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
-import { extname, join } from 'path';
+import { extname } from 'path';
 import { existsSync, mkdirSync, readFile, unlink } from 'fs';
 import { promisify } from 'util';
 import { randomUUID } from 'crypto';
-
-const AVATAR_DIR = join(process.cwd(), 'uploads', 'avatars');
-const FILE_DIR = join(process.cwd(), 'uploads', 'files');
+import { uploadsDir } from '../common/paths';
+import { MediaStorage } from '../common/storage/media-storage.service';
 
 // Profile picture uses a strict image policy.
 const PROFILE_IMAGE_EXT = ['.png', '.jpg', '.jpeg', '.webp'];
@@ -130,13 +130,16 @@ async function validateStoredProfileImage(
 
 @Controller('upload')
 export class UploadController {
+  constructor(private readonly media: MediaStorage) {}
+
   @Post('avatar')
   @UseInterceptors(
     FileInterceptor('file', {
       storage: diskStorage({
         destination: (_req, _file, cb) => {
-          ensureDir(AVATAR_DIR);
-          cb(null, AVATAR_DIR);
+          const dir = uploadsDir('avatars');
+          ensureDir(dir);
+          cb(null, dir);
         },
         filename: (_req, file, cb) => {
           const ext = extname(file.originalname || '').toLowerCase();
@@ -162,6 +165,7 @@ export class UploadController {
       PROFILE_IMAGE_EXT,
       'Profile picture must be JPG, JPEG, PNG or WEBP and at most 5 MB',
     );
+    await this.keep(file.path, 'avatars', file.filename);
     return { url: `/uploads/avatars/${file.filename}` };
   }
 
@@ -174,8 +178,9 @@ export class UploadController {
     FileInterceptor('file', {
       storage: diskStorage({
         destination: (_req, _file, cb) => {
-          ensureDir(FILE_DIR);
-          cb(null, FILE_DIR);
+          const dir = uploadsDir('files');
+          ensureDir(dir);
+          cb(null, dir);
         },
         filename: (_req, file, cb) => {
           const ext = extname(file.originalname || '').toLowerCase();
@@ -200,7 +205,7 @@ export class UploadController {
       },
     }),
   )
-  uploadFile(@UploadedFile() file?: Express.Multer.File) {
+  async uploadFile(@UploadedFile() file?: Express.Multer.File) {
     if (!file) {
       throw new BadRequestException('No file uploaded');
     }
@@ -212,6 +217,7 @@ export class UploadController {
       throw new BadRequestException('Images must be 10 MB or smaller');
     }
 
+    await this.keep(file.path, 'files', file.filename);
     return {
       url: `/uploads/files/${file.filename}`,
       name: file.originalname,
@@ -219,5 +225,14 @@ export class UploadController {
       size: file.size,
       type: isImage ? 'IMAGE' : 'DOCUMENT',
     };
+  }
+
+  private async keep(localPath: string | undefined, folder: 'avatars' | 'files', filename: string | undefined) {
+    if (!localPath || !filename) throw new BadRequestException('No file uploaded');
+    try {
+      await this.media.persistPublic(localPath, folder, filename);
+    } catch {
+      throw new ServiceUnavailableException('Could not store the file');
+    }
   }
 }

@@ -3,8 +3,13 @@ import { NestFactory } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import cookieParser from 'cookie-parser';
-import { join } from 'path';
+import { existsSync } from 'fs';
+import { join, resolve, sep } from 'path';
+import type { NextFunction, Request, Response } from 'express';
 import { AppModule } from './app.module';
+import { uploadsDir } from './common/paths';
+import { browserOrigins } from './common/origins';
+import { MediaStorage } from './common/storage/media-storage.service';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 
 async function bootstrap() {
@@ -14,21 +19,51 @@ async function bootstrap() {
 
   const config = app.get(ConfigService);
   const port = config.get<number>('PORT', 4000);
-  const frontendUrl = config.get<string>('FRONTEND_URL', 'http://localhost:3000');
+  const media = app.get(MediaStorage);
+  const nodeEnv = config.get<string>('NODE_ENV', 'development');
 
+  if (nodeEnv === 'production') app.set('trust proxy', 1);
   app.use(cookieParser());
   app.setGlobalPrefix('api');
 
-  // Serve uploaded files; profile images must not be cached after replacement/removal.
-  app.useStaticAssets(join(process.cwd(), 'uploads'), {
-    prefix: '/uploads/',
-    setHeaders: (res) => {
-      res.setHeader('Cache-Control', 'no-store');
-    },
+  // Same /uploads paths as before. Local files are served directly; when
+  // Cloudinary is configured, files that are not on disk are streamed from it.
+  app.use('/uploads', async (req: Request, res: Response, next: NextFunction) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      next();
+      return;
+    }
+    const relative = decodeURIComponent(req.path).replace(/^\/+/, '');
+    if (!/^(avatars|files)\/[A-Za-z0-9._-]+$/.test(relative)) {
+      res.status(404).end();
+      return;
+    }
+    const root = resolve(uploadsDir());
+    const local = resolve(join(root, relative));
+    if (!local.startsWith(root + sep)) {
+      res.status(404).end();
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    if (existsSync(local)) {
+      res.sendFile(local);
+      return;
+    }
+    if (!media.enabled) {
+      res.status(404).end();
+      return;
+    }
+    try {
+      const file = await media.readPublic(relative);
+      res.setHeader('Content-Type', file.mimeType);
+      res.send(file.buffer);
+    } catch {
+      res.status(404).end();
+    }
   });
 
   app.enableCors({
-    origin: [frontendUrl, 'http://localhost:3000', 'http://127.0.0.1:3000'],
+    origin: browserOrigins(),
     credentials: true,
   });
 
@@ -42,8 +77,8 @@ async function bootstrap() {
   );
   app.useGlobalFilters(new AllExceptionsFilter());
 
-  await app.listen(port);
-  Logger.log(`QUITIN API running on http://localhost:${port}/api`, 'Bootstrap');
+  await app.listen(port, '0.0.0.0');
+  Logger.log(`QUITIN API listening on port ${port}`, 'Bootstrap');
 }
 
 bootstrap();

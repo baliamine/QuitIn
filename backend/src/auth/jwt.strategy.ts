@@ -9,6 +9,7 @@ export interface JwtPayload {
   sub: string;
   email: string;
   username: string;
+  purpose?: string;
 }
 
 @Injectable()
@@ -26,7 +27,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   }
 
   async validate(payload: JwtPayload): Promise<AuthUser> {
-    if (!payload?.sub) {
+    if (!payload?.sub || payload.purpose === 'socket') {
       throw new UnauthorizedException();
     }
     return { id: payload.sub, email: payload.email, username: payload.username };

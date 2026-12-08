@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  ServiceUnavailableException,
   StreamableFile,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -10,10 +11,11 @@ import { JwtService } from '@nestjs/jwt';
 import { DocumentKind } from '@prisma/client';
 import { createReadStream, promises as fs } from 'fs';
 import { extname, join } from 'path';
+import { Readable } from 'stream';
 import { extractDocumentText } from '../common/document-text';
+import { privateStorageDir } from '../common/paths';
+import { MediaStorage } from '../common/storage/media-storage.service';
 import { PrismaService } from '../prisma/prisma.service';
-
-const PRIVATE_DIR = join(process.cwd(), 'storage', 'private');
 export const DOCUMENT_MAX_BYTES = 5 * 1024 * 1024;
 
 const PDF_MIME = 'application/pdf';
@@ -33,12 +35,18 @@ export class DocumentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwt: JwtService,
+    private readonly media: MediaStorage,
   ) {}
 
   async save(userId: string, kind: DocumentKind, file: StoredUpload) {
-    await fs.mkdir(PRIVATE_DIR, { recursive: true });
+    await fs.mkdir(privateStorageDir(), { recursive: true });
     try {
       await this.assertFile(kind, file);
+      try {
+        await this.media.persistPrivate(file.path as string, file.filename as string);
+      } catch {
+        throw new ServiceUnavailableException('Could not store the file');
+      }
       const document = await this.prisma.document.create({
         data: {
           ownerId: userId,
@@ -122,7 +130,7 @@ export class DocumentsService {
       select: { storageKey: true, mimeType: true, name: true },
     });
     if (!document) throw new NotFoundException('Document not found');
-    const buffer = await fs.readFile(join(PRIVATE_DIR, document.storageKey));
+    const buffer = await this.readBytes(document.storageKey);
     return {
       name: document.name,
       mimeType: document.mimeType,
@@ -136,17 +144,40 @@ export class DocumentsService {
       select: { storageKey: true, mimeType: true, name: true },
     });
     if (!document) throw new NotFoundException('Document not found');
-    const path = join(PRIVATE_DIR, document.storageKey);
+    const path = join(privateStorageDir(), document.storageKey);
     try {
       await fs.access(path);
+      return {
+        file: new StreamableFile(createReadStream(path)),
+        mimeType: document.mimeType,
+        name: document.name,
+      };
+    } catch {
+      if (!this.media.enabled) throw new NotFoundException('Document not found');
+    }
+    try {
+      const buffer = await this.media.readPrivate(document.storageKey);
+      return {
+        file: new StreamableFile(Readable.from(buffer)),
+        mimeType: document.mimeType,
+        name: document.name,
+      };
     } catch {
       throw new NotFoundException('Document not found');
     }
-    return {
-      file: new StreamableFile(createReadStream(path)),
-      mimeType: document.mimeType,
-      name: document.name,
-    };
+  }
+
+  private async readBytes(storageKey: string): Promise<Buffer> {
+    try {
+      return await fs.readFile(join(privateStorageDir(), storageKey));
+    } catch {
+      if (!this.media.enabled) throw new NotFoundException('Document not found');
+    }
+    try {
+      return await this.media.readPrivate(storageKey);
+    } catch {
+      throw new NotFoundException('Document not found');
+    }
   }
 
   private async assertCanRead(userId: string, documentId: string) {
@@ -205,9 +236,10 @@ export class DocumentsService {
   private async removeFromDisk(storageKey?: string | null) {
     if (!storageKey) return;
     try {
-      await fs.unlink(join(PRIVATE_DIR, storageKey));
+      await fs.unlink(join(privateStorageDir(), storageKey));
     } catch {
       // The validation error is the one the caller should see.
     }
+    await this.media.discardPrivate(storageKey);
   }
 }

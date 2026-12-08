@@ -388,6 +388,19 @@ export class AuthService {
     return this.jwt.sign({ sub: payload.id, email: payload.email, username: payload.username });
   }
 
+  /**
+   * Short-lived token for the Socket.IO handshake. The session cookie stays
+   * on the frontend host (the Next.js proxy), so a browser on another origin
+   * cannot send it to this API. The gateway accepts this token via `auth.token`.
+   * It is not a session cookie and is rejected by the HTTP JWT strategy.
+   */
+  signSocketToken(payload: { id: string; email: string; username: string }) {
+    return this.jwt.sign(
+      { sub: payload.id, email: payload.email, username: payload.username, purpose: 'socket' },
+      { expiresIn: '15m' },
+    );
+  }
+
   getCookieOptions(rememberMe = false) {
     const isProd = this.config.get<string>('NODE_ENV') === 'production';
     return {

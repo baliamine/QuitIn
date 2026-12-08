@@ -26,7 +26,7 @@ import {
   VerifyEmailDto,
 } from './dto/password.dto';
 import { Public } from '../common/decorators/public.decorator';
-import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { AuthUser, CurrentUser } from '../common/decorators/current-user.decorator';
 import { OptionalJwtAuthGuard } from '../common/guards/optional-jwt-auth.guard';
 
 const OAUTH_STATE_COOKIE = 'quitin_oauth_state';
@@ -68,6 +68,11 @@ export class AuthController {
   logout(@Res({ passthrough: true }) res: Response) {
     res.clearCookie(this.auth.cookieName, { path: '/' });
     return { success: true };
+  }
+
+  @Get('socket-token')
+  socketToken(@CurrentUser() user: AuthUser) {
+    return { token: this.auth.signSocketToken(user) };
   }
 
   @Public()

@@ -14,6 +14,7 @@ import { AuthService } from '../auth/auth.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ConversationsService } from './conversations.service';
 import { CallsService } from '../calls/calls.service';
+import { browserOrigins } from '../common/origins';
 import { SendMessageDto } from './dto/conversation.dto';
 import {
   APPLICATION_UPDATED,
@@ -41,8 +42,15 @@ interface AuthSocket extends Socket {
 }
 
 @WebSocketGateway({
+  transports: ['websocket', 'polling'],
   cors: {
-    origin: ['http://localhost:3000', 'http://127.0.0.1:3000'],
+    origin: (origin: string | undefined, callback: (err: Error | null, ok?: boolean) => void) => {
+      if (!origin || browserOrigins().includes(origin)) {
+        callback(null, true);
+        return;
+      }
+      callback(new Error('Origin is not allowed'));
+    },
     credentials: true,
   },
 })

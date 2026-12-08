@@ -248,10 +248,12 @@ export class CalendarService {
   }
 
   private redirectUri() {
-    return (
-      this.config.get<string>('GOOGLE_REDIRECT_URI', '').trim() ||
-      'http://localhost:4000/api/calendar/google/callback'
-    );
+    const configured = this.config.get<string>('GOOGLE_REDIRECT_URI', '').trim();
+    if (configured) return configured;
+    if (this.config.get<string>('NODE_ENV') === 'production') {
+      throw new BadRequestException('Set GOOGLE_REDIRECT_URI to the public calendar callback URL');
+    }
+    return 'http://localhost:4000/api/calendar/google/callback';
   }
 
   private secret() {

@@ -20,6 +20,7 @@ import { CalendarModule } from './calendar/calendar.module';
 import { RecruitmentModule } from './recruitment/recruitment.module';
 import { MailModule } from './mail/mail.module';
 import { HealthModule } from './health/health.module';
+import { MediaStorageModule } from './common/storage/media-storage.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 import { validateEnv } from './common/config/env.validation';
@@ -27,6 +28,7 @@ import { validateEnv } from './common/config/env.validation';
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),
+    MediaStorageModule,
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 120 }]),
     PrismaModule,
     AuthModule,

@@ -8,6 +8,8 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { Response } from 'express';
+import { MulterError } from 'multer';
+import { redactSecrets } from '../redact';
 
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
@@ -32,6 +34,14 @@ export class AllExceptionsFilter implements ExceptionFilter {
       return;
     }
 
+    if (exception instanceof MulterError) {
+      response.status(HttpStatus.BAD_REQUEST).json({
+        statusCode: HttpStatus.BAD_REQUEST,
+        message: exception.code === 'LIMIT_FILE_SIZE' ? 'File is too large' : 'Upload failed',
+      });
+      return;
+    }
+
     if (exception instanceof Prisma.PrismaClientKnownRequestError && exception.code === 'P2002') {
       response.status(HttpStatus.CONFLICT).json({
         statusCode: HttpStatus.CONFLICT,
@@ -40,7 +50,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
       return;
     }
 
-    this.logger.error(exception instanceof Error ? exception.stack : exception);
+    const detail = exception instanceof Error ? exception.stack || exception.message : String(exception);
+    this.logger.error(redactSecrets(detail));
     response.status(HttpStatus.INTERNAL_SERVER_ERROR).json({
       statusCode: HttpStatus.INTERNAL_SERVER_ERROR,
       message: 'Something went wrong',

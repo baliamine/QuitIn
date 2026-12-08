@@ -6,15 +6,31 @@ let socket: Socket | null = null;
 
 /**
  * Returns a shared Socket.IO connection.
- * The auth cookie is sent automatically with `withCredentials`.
+ *
+ * The session cookie lives on the frontend host. When the API is on another
+ * host, that cookie is not sent with the WebSocket handshake, so each
+ * connection asks the same-origin API proxy for a short-lived socket token.
  */
 export function getSocket(): Socket {
   if (!socket) {
     socket = io(SOCKET_URL, {
       withCredentials: true,
-      autoConnect: true,
+      autoConnect: false,
       transports: ['websocket', 'polling'],
+      auth: (cb) => {
+        fetch('/api/auth/socket-token', { credentials: 'include', cache: 'no-store' })
+          .then(async (res) => {
+            if (!res.ok) {
+              cb({ token: '' });
+              return;
+            }
+            const data = (await res.json()) as { token?: string };
+            cb({ token: data.token ?? '' });
+          })
+          .catch(() => cb({ token: '' }));
+      },
     });
+    socket.connect();
   }
   return socket;
 }
