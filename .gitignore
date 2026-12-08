@@ -13,7 +13,9 @@ coverage/
 !.env.example
 .DS_Store
 uploads/
-storage/
+# Uploaded CV files live here. Do not ignore backend/src/common/storage (source).
+/storage/
+/backend/storage/
 test-results/
 playwright-report/
 *.tsbuildinfo
