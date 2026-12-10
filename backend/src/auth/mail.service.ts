@@ -33,6 +33,9 @@ export class MailService {
         host,
         port: Number(this.config.get<string>('SMTP_PORT', '587')),
         secure: this.config.get<string>('SMTP_SECURE') === 'true',
+        connectionTimeout: 8_000,
+        greetingTimeout: 8_000,
+        socketTimeout: 12_000,
         auth: this.config.get<string>('SMTP_USER')
           ? {
               user: this.config.get<string>('SMTP_USER'),
@@ -84,6 +87,7 @@ export class MailService {
             html: input.html,
             text: input.text,
           }),
+          signal: AbortSignal.timeout(12_000),
         });
         if (!res.ok) {
           this.logger.error(`Resend error ${res.status}: ${await res.text()}`);

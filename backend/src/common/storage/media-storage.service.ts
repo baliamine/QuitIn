@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { v2 as cloudinary } from 'cloudinary';
@@ -132,14 +133,68 @@ export class MediaStorage {
   async readPrivate(filename: string): Promise<Buffer> {
     if (!this.configured) throw new Error('Cloudinary is not configured');
     if (!/^[A-Za-z0-9._-]+$/.test(filename)) throw new Error('Invalid document name');
-    const url = cloudinary.url(`quitin/private/${filename}`, {
-      resource_type: 'raw',
+    const extension = extname(filename).replace(/^\./, '').toLowerCase() || 'bin';
+    const stem = filename.replace(/\.[^.]+$/, '') || filename;
+    const expiresAt = Math.floor(Date.now() / 1000) + 120;
+    const urls = [
+      this.privateDownloadUrl(`quitin/private/${stem}`, extension, expiresAt),
+      this.privateDownloadUrl(`quitin/private/${filename}`, extension, expiresAt),
+      cloudinary.url(`quitin/private/${filename}`, {
+        resource_type: 'raw',
+        type: 'authenticated',
+        sign_url: true,
+        secure: true,
+        expires_at: expiresAt,
+      }),
+    ];
+    const failures: string[] = [];
+    for (const url of urls) {
+      try {
+        const buffer = await this.fetchBytes(url);
+        if (this.looksLikeStoredFile(buffer)) return buffer;
+        failures.push('storage returned an error page');
+      } catch (error) {
+        failures.push(error instanceof Error ? error.message : 'download failed');
+      }
+    }
+    this.logger.error(`Cloudinary private read failed: ${failures.join('; ')}`);
+    throw new Error('Could not read the stored file');
+  }
+
+  /** Authenticated raw files are downloaded through the signed API, not the public CDN. */
+  private privateDownloadUrl(publicId: string, format: string, expiresAt: number): string {
+    const cloudName = this.config.get<string>('CLOUDINARY_CLOUD_NAME', '').trim();
+    const apiKey = this.config.get<string>('CLOUDINARY_API_KEY', '').trim();
+    const apiSecret = this.config.get<string>('CLOUDINARY_API_SECRET', '').trim();
+    const timestamp = Math.floor(Date.now() / 1000);
+    const params: Record<string, string | number> = {
+      expires_at: expiresAt,
+      format,
+      public_id: publicId,
+      timestamp,
       type: 'authenticated',
-      sign_url: true,
-      secure: true,
-      expires_at: Math.floor(Date.now() / 1000) + 120,
+    };
+    const toSign = Object.keys(params)
+      .sort()
+      .map((key) => `${key}=${params[key]}`)
+      .join('&');
+    const signature = createHash('sha1').update(toSign + apiSecret).digest('hex');
+    const query = new URLSearchParams({
+      api_key: apiKey,
+      expires_at: String(expiresAt),
+      format,
+      public_id: publicId,
+      signature,
+      timestamp: String(timestamp),
+      type: 'authenticated',
     });
-    return this.fetchBytes(url);
+    return `https://api.cloudinary.com/v1_1/${cloudName}/raw/download?${query}`;
+  }
+
+  private looksLikeStoredFile(buffer: Buffer): boolean {
+    if (buffer.length < 8) return false;
+    const head = buffer.subarray(0, 24).toString('utf8').trimStart().toLowerCase();
+    return !head.startsWith('{') && !head.startsWith('<');
   }
 
   async discardPrivate(filename?: string | null): Promise<void> {

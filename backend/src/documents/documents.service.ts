@@ -169,10 +169,12 @@ export class DocumentsService {
 
   private async readBytes(storageKey: string): Promise<Buffer> {
     try {
-      return await fs.readFile(join(privateStorageDir(), storageKey));
+      const local = await fs.readFile(join(privateStorageDir(), storageKey));
+      if (local.length > 0) return local;
     } catch {
-      if (!this.media.enabled) throw new NotFoundException('Document not found');
+      // Missing on disk. A Cloudinary copy is tried next.
     }
+    if (!this.media.enabled) throw new NotFoundException('Document not found');
     try {
       return await this.media.readPrivate(storageKey);
     } catch {

@@ -5,12 +5,14 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { randomBytes } from 'crypto';
+import { createHmac, randomBytes } from 'crypto';
 import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 
 export type OAuthProvider = 'google' | 'facebook';
+
+const FACEBOOK_GRAPH = 'https://graph.facebook.com/v22.0';
 
 interface OAuthProfile {
   provider: OAuthProvider;
@@ -49,16 +51,31 @@ export class OAuthService {
   }
 
   callbackUrl(provider: OAuthProvider) {
-    const configured = this.config.get<string>('OAUTH_CALLBACK_BASE', '').trim();
-    const base =
-      configured ||
-      (this.config.get<string>('NODE_ENV') === 'production'
-        ? ''
-        : `http://localhost:${this.config.get<string>('PORT', '4000')}`);
+    const configured = this.config.get<string>('OAUTH_CALLBACK_BASE', '').trim().replace(/\/$/, '');
+    const frontend = (this.config.get<string>('FRONTEND_URL', 'http://localhost:3000').split(',')[0] || '')
+      .trim()
+      .replace(/\/$/, '');
+    const base = this.browserCallbackBase(configured, frontend);
     if (!base) {
-      throw new ServiceUnavailableException('Set OAUTH_CALLBACK_BASE to the public API origin');
+      throw new ServiceUnavailableException('Set FRONTEND_URL to the public site address');
     }
-    return `${base.replace(/\/$/, '')}/api/auth/oauth/${provider}/callback`;
+    return `${base}/api/auth/oauth/${provider}/callback`;
+  }
+
+  /**
+   * Facebook and Google send the browser to this origin. It has to be the site,
+   * because the site proxies /api and holds the login cookie. An API-only
+   * origin (a different host or port) drops that cookie.
+   */
+  private browserCallbackBase(configured: string, frontend: string): string {
+    if (!configured) return frontend;
+    if (!frontend) return configured;
+    try {
+      if (new URL(configured).host !== new URL(frontend).host) return frontend;
+    } catch {
+      return frontend;
+    }
+    return configured;
   }
 
   authorizationUrl(provider: OAuthProvider, state: string) {
@@ -81,7 +98,7 @@ export class OAuthService {
     }
 
     return (
-      'https://www.facebook.com/v19.0/dialog/oauth' +
+      'https://www.facebook.com/v22.0/dialog/oauth' +
       `?client_id=${encodeURIComponent(clientId)}` +
       `&redirect_uri=${redirectUri}` +
       '&response_type=code' +
@@ -131,36 +148,71 @@ export class OAuthService {
       };
     }
 
-    const tokenUrl =
-      'https://graph.facebook.com/v19.0/oauth/access_token' +
-      `?client_id=${encodeURIComponent(clientId)}` +
-      `&redirect_uri=${encodeURIComponent(redirectUri)}` +
-      `&client_secret=${encodeURIComponent(clientSecret)}` +
-      `&code=${encodeURIComponent(code)}`;
-    const tokenRes = await fetch(tokenUrl);
+    const tokenRes = await fetch(`${FACEBOOK_GRAPH}/oauth/access_token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: clientId,
+        client_secret: clientSecret,
+        redirect_uri: redirectUri,
+        code,
+      }),
+      signal: AbortSignal.timeout(12_000),
+    });
+    const tokenBody = await tokenRes.text();
     if (!tokenRes.ok) {
-      this.logger.error(`Facebook token exchange failed: ${await tokenRes.text()}`);
-      throw new BadRequestException('Facebook authentication failed');
+      this.logger.error(`Facebook token exchange failed: ${tokenBody}`);
+      throw new BadRequestException(this.facebookError(tokenBody, 'Facebook authentication failed'));
     }
-    const tokenData = (await tokenRes.json()) as { access_token?: string };
-    if (!tokenData.access_token) throw new BadRequestException('Facebook authentication failed');
+    const tokenData = JSON.parse(tokenBody) as { access_token?: string; error?: { message?: string } };
+    if (!tokenData.access_token) {
+      throw new BadRequestException(tokenData.error?.message || 'Facebook authentication failed');
+    }
 
-    const infoRes = await fetch(
-      `https://graph.facebook.com/me?fields=id,name,email,picture.type(large)&access_token=${encodeURIComponent(tokenData.access_token)}`,
-    );
-    if (!infoRes.ok) throw new BadRequestException('Could not load your Facebook profile');
-    const info = (await infoRes.json()) as {
-      id: string;
-      name?: string;
-      email?: string;
-      picture?: { data?: { url?: string } };
-    };
+    const proof = createHmac('sha256', clientSecret).update(tokenData.access_token).digest('hex');
+    const infoUrl =
+      `${FACEBOOK_GRAPH}/me?fields=id,name,email` +
+      `&access_token=${encodeURIComponent(tokenData.access_token)}` +
+      `&appsecret_proof=${proof}`;
+    const infoRes = await fetch(infoUrl, { signal: AbortSignal.timeout(12_000) });
+    const infoBody = await infoRes.text();
+    if (!infoRes.ok) {
+      this.logger.error(`Facebook profile failed: ${infoBody}`);
+      throw new BadRequestException(this.facebookError(infoBody, 'Could not load your Facebook profile'));
+    }
+    const info = JSON.parse(infoBody) as { id: string; name?: string; email?: string };
+    let avatarUrl: string | null = null;
+    try {
+      const pictureRes = await fetch(
+        `${FACEBOOK_GRAPH}/me/picture?type=large&redirect=false` +
+          `&access_token=${encodeURIComponent(tokenData.access_token)}` +
+          `&appsecret_proof=${proof}`,
+        { signal: AbortSignal.timeout(8_000) },
+      );
+      if (pictureRes.ok) {
+        const picture = (await pictureRes.json()) as { data?: { url?: string } };
+        avatarUrl = picture.data?.url ?? null;
+      }
+    } catch {
+      avatarUrl = null;
+    }
     return {
       providerAccountId: info.id,
       email: info.email ?? '',
       name: info.name ?? 'QUITIN member',
-      avatarUrl: info.picture?.data?.url ?? null,
+      avatarUrl,
     };
+  }
+
+  private facebookError(body: string, fallback: string): string {
+    try {
+      const parsed = JSON.parse(body) as { error?: { message?: string } };
+      const message = parsed.error?.message?.trim();
+      if (message) return message.slice(0, 180);
+    } catch {
+      // Facebook sometimes returns a plain-text error page.
+    }
+    return fallback;
   }
 
   private async uniqueUsername(email: string, name: string) {

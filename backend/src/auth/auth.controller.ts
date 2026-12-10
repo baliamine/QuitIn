@@ -205,7 +205,8 @@ export class AuthController {
     res.clearCookie(OAUTH_STATE_COOKIE, { path: '/' });
 
     if (!code) {
-      res.redirect(`${frontendUrl}/login?oauth=error&message=cancelled`);
+      const reason = typeof req.query.error_description === 'string' ? req.query.error_description : 'cancelled';
+      res.redirect(`${frontendUrl}/login?oauth=error&message=${encodeURIComponent(reason)}`);
       return;
     }
     if (!expectedState || state !== expectedState) {
