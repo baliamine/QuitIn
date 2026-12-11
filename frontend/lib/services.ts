@@ -45,7 +45,7 @@ export const authService = {
     return api.get<{ user: User | null }>('/auth/me');
   },
   forgotPassword: (email: string) =>
-    api.post<{ success: boolean; message: string; devResetToken?: string }>(
+    api.post<{ success: boolean; message: string; sent?: boolean; devResetToken?: string }>(
       '/auth/forgot-password',
       { email },
     ),

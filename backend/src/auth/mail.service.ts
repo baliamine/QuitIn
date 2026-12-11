@@ -51,7 +51,9 @@ export class MailService {
   }
 
   private get frontendUrl() {
-    return this.config.get<string>('FRONTEND_URL', 'http://localhost:3000');
+    const configured = this.config.get<string>('FRONTEND_URL', 'http://localhost:3000') || '';
+    const first = configured.split(',')[0].trim().replace(/\/$/, '');
+    return /^https?:\/\//i.test(first) ? first : 'http://localhost:3000';
   }
 
   async send(input: MailInput): Promise<boolean> {
@@ -174,8 +176,9 @@ export class MailService {
     });
   }
 
-  async sendPasswordResetEmail(email: string, username: string, token: string) {
-    const link = `${this.frontendUrl}/reset-password?token=${encodeURIComponent(token)}`;
+  async sendPasswordResetEmail(email: string, username: string, token: string, appUrl?: string) {
+    const base = (appUrl || this.frontendUrl).replace(/\/$/, '');
+    const link = `${base}/reset-password?token=${encodeURIComponent(token)}`;
     const html = this.layout(
       'Reset your password',
       `<p>Hi @${username},</p>

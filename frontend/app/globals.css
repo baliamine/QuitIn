@@ -218,6 +218,32 @@
   }
 }
 
+@layer components {
+  /* Auth banners follow html.light / the default dark palette.
+     Tailwind's dark: variant follows the OS, which disagrees with the theme toggle. */
+  .alert-error,
+  .alert-warning,
+  .alert-success {
+    border-width: 1px;
+    border-style: solid;
+  }
+  .alert-error {
+    background: var(--blush-bg);
+    color: var(--blush-fg);
+    border-color: color-mix(in srgb, var(--blush-fg) 35%, transparent);
+  }
+  .alert-warning {
+    background: var(--amber-bg);
+    color: var(--amber-fg);
+    border-color: color-mix(in srgb, var(--amber-fg) 35%, transparent);
+  }
+  .alert-success {
+    background: var(--mint-bg);
+    color: var(--mint-fg);
+    border-color: color-mix(in srgb, var(--mint-fg) 35%, transparent);
+  }
+}
+
 @layer utilities {
   .focus-ring {
     @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70 focus-visible:ring-offset-2 focus-visible:ring-offset-background;

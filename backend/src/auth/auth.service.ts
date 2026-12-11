@@ -16,6 +16,7 @@ import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import { MailService } from './mail.service';
 import { hashPassword, isPasswordCredential, verifyPassword } from './password';
+import { browserOrigins, primaryFrontendUrl } from '../common/origins';
 
 const PUBLIC_USER_FIELDS = {
   id: true,
@@ -200,16 +201,33 @@ export class AuthService {
     });
   }
 
-  async forgotPassword(emailInput: string) {
+  private resetAppUrl(requestOrigin?: string) {
+    const origin = (requestOrigin || '').trim().replace(/\/$/, '');
+    if (origin && browserOrigins().includes(origin)) return origin;
+    return primaryFrontendUrl();
+  }
+
+  async forgotPassword(emailInput: string, requestOrigin?: string) {
     const email = emailInput.toLowerCase().trim();
+    const generic = 'If that email exists, a reset link has been sent.';
+
+    // Same response for every address, so this does not reveal which accounts exist.
+    if (!this.mail.isConfigured && this.config.get<string>('NODE_ENV') === 'production') {
+      return {
+        success: true,
+        sent: false,
+        message: 'Password reset email is not set up on this server yet.',
+      };
+    }
+
     const user = await this.prisma.user.findUnique({
       where: { email },
       select: { id: true, email: true, username: true },
     });
 
-    // Always respond the same way so the endpoint cannot be used to enumerate accounts.
+    // Unknown addresses get the same success response as a delivered email.
     if (!user) {
-      return { success: true, message: 'If that email exists, a reset link has been sent.' };
+      return { success: true, sent: true, message: generic };
     }
 
     const token = await this.createEmailToken(
@@ -217,12 +235,20 @@ export class AuthService {
       EmailTokenType.RESET_PASSWORD,
       60 * 60 * 1000,
     );
-    const sent = await this.mail.sendPasswordResetEmail(user.email, user.username, token);
+    const sent = this.mail.isConfigured
+      ? await this.mail.sendPasswordResetEmail(
+          user.email,
+          user.username,
+          token,
+          this.resetAppUrl(requestOrigin),
+        )
+      : false;
 
     return {
       success: true,
-      message: 'If that email exists, a reset link has been sent.',
-      // Only exposed in development when no mail provider is configured, so the
+      sent,
+      message: sent ? generic : 'We could not send the reset email. Please try again in a moment.',
+      // Only exposed in development when the email was not delivered, so the
       // flow can be tested end-to-end without external credentials.
       ...(!sent && this.config.get<string>('NODE_ENV') !== 'production'
         ? { devResetToken: token }

@@ -9,13 +9,16 @@ import { OAuthButtons } from '@/components/auth/OAuthButtons';
 import { useAuth } from '@/hooks/useAuth';
 import { useLocale } from '@/components/i18n/LocaleProvider';
 import { ApiError } from '@/lib/api';
+import { cn } from '@/lib/utils';
 
 export function LoginForm({
   redirectTo,
   notice,
+  noticeTone = 'warning',
 }: {
   redirectTo?: string;
   notice?: string;
+  noticeTone?: 'success' | 'warning';
 }) {
   const { login } = useAuth();
   const { t } = useLocale();
@@ -61,7 +64,13 @@ export function LoginForm({
   return (
     <div className="space-y-5">
       {notice && (
-        <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-200">
+        <div
+          role="status"
+          className={cn(
+            'rounded-lg px-3 py-2 text-sm',
+            noticeTone === 'success' ? 'alert-success' : 'alert-warning',
+          )}
+        >
           {notice}
         </div>
       )}
@@ -70,7 +79,7 @@ export function LoginForm({
 
       <form onSubmit={onSubmit} className="space-y-4" noValidate>
         {formError && (
-          <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-danger">
+          <div role="alert" className="alert-error rounded-lg px-3 py-2 text-sm">
             {formError}
           </div>
         )}

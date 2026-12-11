@@ -102,7 +102,7 @@ export function RegisterForm() {
 
       <form onSubmit={onSubmit} className="space-y-4" noValidate>
         {formError && (
-          <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-danger">
+          <div role="alert" className="alert-error rounded-lg px-3 py-2 text-sm">
             {formError}
           </div>
         )}
