@@ -23,7 +23,23 @@ interface RequestOptions {
   cache?: RequestCache;
 }
 
-async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+const inflightGets = new Map<string, Promise<unknown>>();
+
+function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const method = options.method ?? 'GET';
+  if (method !== 'GET') return perform<T>(path, options);
+
+  const existing = inflightGets.get(path);
+  if (existing) return existing as Promise<T>;
+
+  const pending = perform<T>(path, options).finally(() => {
+    if (inflightGets.get(path) === pending) inflightGets.delete(path);
+  });
+  inflightGets.set(path, pending);
+  return pending;
+}
+
+async function perform<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { method = 'GET', body, isFormData = false, cache = 'no-store' } = options;
 
   const headers: Record<string, string> = {};

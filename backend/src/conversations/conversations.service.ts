@@ -43,6 +43,20 @@ export class ConversationsService {
     private readonly notifications: NotificationsService,
   ) {}
 
+  async unreadCount(currentUserId: string) {
+    const count = await this.prisma.message.count({
+      where: {
+        readAt: null,
+        deletedAt: null,
+        senderId: { not: currentUserId },
+        conversation: {
+          participants: { some: { userId: currentUserId, deletedAt: null } },
+        },
+      },
+    });
+    return { count };
+  }
+
   async list(currentUserId: string, opts: { archived?: boolean; q?: string } = {}) {
     const q = opts.q?.trim();
     const conversations = await this.prisma.conversation.findMany({

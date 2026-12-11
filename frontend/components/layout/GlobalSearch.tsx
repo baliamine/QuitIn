@@ -26,6 +26,7 @@ export function GlobalSearch() {
   const [active, setActive] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const requestRef = useRef(0);
 
   const tokens = useMemo(() => query.trim().split(/\s+/).filter(Boolean), [query]);
 
@@ -68,6 +69,7 @@ export function GlobalSearch() {
       return;
     }
     const timer = window.setTimeout(() => {
+      const requestId = ++requestRef.current;
       setLoading(true);
       const company = user?.role === 'COMPANY';
       Promise.all([
@@ -79,6 +81,7 @@ export function GlobalSearch() {
           : applicationsService.mine({ q, take: 4 }).catch(() => ({ applications: [] })),
       ])
         .then(([people, jobs, posts, applications]) => {
+          if (requestRef.current !== requestId) return;
           const next: Hit[] = [];
           for (const person of people.users) {
             const skills = person.profile?.skills?.map((skill) => skill.name).slice(0, 3).join(', ');
@@ -125,12 +128,15 @@ export function GlobalSearch() {
           setActive(0);
           setError(null);
         })
-        .catch(() => setError('Search is unavailable right now.'))
+        .catch(() => {
+          if (requestRef.current === requestId) setError('Search is unavailable right now.');
+        })
         .finally(() => {
+          if (requestRef.current !== requestId) return;
           setLoading(false);
           setSettledQuery(q);
         });
-    }, 180);
+    }, 280);
     return () => window.clearTimeout(timer);
   }, [open, query, user?.role]);
 

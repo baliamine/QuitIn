@@ -60,32 +60,24 @@ export function Navbar({ onMenu }: { onMenu?: () => void }) {
         .then((res) => active && setUnread(res.count))
         .catch(() => undefined);
     load();
-    const interval = setInterval(load, 30_000);
+    const interval = setInterval(load, 60_000);
     return () => {
       active = false;
       clearInterval(interval);
     };
-  }, [pathname]);
+  }, []);
 
   useEffect(() => {
     let active = true;
-    const loadUnreadMessages = async () => {
-      try {
-        const [inbox, archived] = await Promise.all([
-          conversationsService.list(),
-          conversationsService.list({ archived: true }),
-        ]);
-        if (active) {
-          setUnreadMessages(
-            [...inbox.conversations, ...archived.conversations].reduce(
-              (total, conversation) => total + (conversation.unreadCount ?? 0),
-              0,
-            ),
-          );
-        }
-      } catch {
-        // The inbox badge is refreshed again on the next message/read event.
-      }
+    const loadUnreadMessages = () => {
+      conversationsService
+        .unreadCount()
+        .then((res) => {
+          if (active) setUnreadMessages(res.count);
+        })
+        .catch(() => {
+          // The inbox badge is refreshed again on the next message/read event.
+        });
     };
 
     const socket = getSocket();

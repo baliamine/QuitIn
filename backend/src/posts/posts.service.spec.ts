@@ -19,6 +19,7 @@ describe('PostsService', () => {
       },
       like: {
         findUnique: jest.fn(),
+        findMany: jest.fn().mockResolvedValue([]),
         create: jest.fn(),
         update: jest.fn(),
         delete: jest.fn(),
@@ -31,7 +32,10 @@ describe('PostsService', () => {
         delete: jest.fn(),
       },
       block: { findMany: jest.fn().mockResolvedValue([]) },
-      follow: { findUnique: jest.fn().mockResolvedValue(null) },
+      follow: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([]),
+      },
       hiddenPost: { upsert: jest.fn(), deleteMany: jest.fn() },
     };
     notifications = {
@@ -110,13 +114,14 @@ describe('PostsService', () => {
       prisma.post.findMany.mockResolvedValue([
         {
           id: 'p1',
-          likes: [{ userId: 'user1', type: 'LIKE' }],
           _count: { likes: 1, comments: 0 },
           author: {},
           attachments: [],
           repostOf: null,
         },
       ]);
+      prisma.like.groupBy.mockResolvedValue([{ postId: 'p1', type: 'LIKE', _count: { _all: 1 } }]);
+      prisma.like.findMany.mockResolvedValue([{ postId: 'p1', type: 'LIKE' }]);
       const result = await service.feed('user1');
       expect(result.posts[0].myReaction).toBe('LIKE');
       expect(result.posts[0].reactionCount).toBe(1);

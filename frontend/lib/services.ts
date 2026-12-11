@@ -564,6 +564,7 @@ export const calendarService = {
 };
 
 export const conversationsService = {
+  unreadCount: () => api.get<{ count: number }>('/conversations/unread-count'),
   list: (params?: { archived?: boolean; q?: string }) => {
     const qs = new URLSearchParams();
     if (params?.archived) qs.set('archived', '1');

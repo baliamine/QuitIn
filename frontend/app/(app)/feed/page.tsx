@@ -8,7 +8,7 @@ import { UserCard } from '@/components/users/UserCard';
 import { Avatar } from '@/components/ui/Avatar';
 import { Button } from '@/components/ui/Button';
 import { Card, CardHeader } from '@/components/ui/Card';
-import { EmptyState, Spinner } from '@/components/ui/Feedback';
+import { EmptyState, Skeleton } from '@/components/ui/Feedback';
 import { postsService, usersService } from '@/lib/services';
 import { useAuth } from '@/hooks/useAuth';
 import { DashboardStrip } from '@/components/home/DashboardStrip';
@@ -16,6 +16,25 @@ import { cn } from '@/lib/utils';
 import type { Post, User } from '@/types';
 
 const PAGE_SIZE = 10;
+
+function FeedSkeleton() {
+  return (
+    <div className="space-y-4" aria-busy="true" aria-label="Loading feed">
+      {[0, 1, 2].map((item) => (
+        <div key={item} className="rounded-xl border border-border bg-surface p-4">
+          <div className="flex gap-3">
+            <Skeleton className="h-10 w-10 shrink-0 rounded-full" />
+            <div className="flex-1 space-y-2">
+              <Skeleton className="h-4 w-40" />
+              <Skeleton className="h-3 w-24" />
+            </div>
+          </div>
+          <Skeleton className="mt-4 h-16 w-full" />
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export default function FeedPage() {
   const { user, setUser } = useAuth();
@@ -54,6 +73,14 @@ export default function FeedPage() {
   useEffect(() => {
     void load(tab);
   }, [load, tab]);
+
+  const handleDeleted = useCallback((id: string) => {
+    setPosts((prev) => prev.filter((p) => p.id !== id));
+  }, []);
+
+  const handleUpdated = useCallback((updated: Post) => {
+    setPosts((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+  }, []);
 
   async function loadMore() {
     if (loadingMore) return;
@@ -109,9 +136,7 @@ export default function FeedPage() {
         />
 
         {loading ? (
-          <div className="flex justify-center py-10">
-            <Spinner />
-          </div>
+          <FeedSkeleton />
         ) : error ? (
           <EmptyState
             title="Could not load your feed"
@@ -134,10 +159,8 @@ export default function FeedPage() {
               <PostCard
                 key={post.id}
                 post={post}
-                onDeleted={(id) => setPosts((prev) => prev.filter((p) => p.id !== id))}
-                onUpdated={(updated) =>
-                  setPosts((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
-                }
+                onDeleted={handleDeleted}
+                onUpdated={handleUpdated}
               />
             ))}
             {hasMore && (

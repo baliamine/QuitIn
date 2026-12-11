@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -32,6 +33,8 @@ const AUTHOR_SELECT = {
 
 @Injectable()
 export class PostsService {
+  private readonly logger = new Logger(PostsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
@@ -43,7 +46,6 @@ export class PostsService {
     return {
       author: AUTHOR_SELECT,
       attachments: { orderBy: { createdAt: 'asc' } },
-      likes: { select: { userId: true, type: true } },
       _count: { select: { likes: true, comments: true } },
       repostOf: {
         include: {
@@ -53,6 +55,67 @@ export class PostsService {
         },
       },
     };
+  }
+
+  /**
+   * Reaction totals and the viewer's own reaction are loaded in two queries
+   * for the whole page. Loading every like row made feeds grow with the
+   * number of reactions instead of the number of posts.
+   */
+  private async attachReactions(posts: any[], currentUserId: string) {
+    const ids = [
+      ...new Set(
+        posts.flatMap((post) => [post.id, post.repostOf?.id].filter((id): id is string => Boolean(id))),
+      ),
+    ];
+    if (ids.length === 0) return posts;
+
+    const [grouped, mine] = await Promise.all([
+      this.prisma.like.groupBy({
+        by: ['postId', 'type'],
+        where: { postId: { in: ids } },
+        _count: { _all: true },
+      }),
+      this.prisma.like.findMany({
+        where: { postId: { in: ids }, userId: currentUserId },
+        select: { postId: true, type: true },
+      }),
+    ]);
+
+    const counts = new Map<string, Record<string, number>>();
+    for (const row of grouped) {
+      const current = counts.get(row.postId) ?? {};
+      current[row.type] = row._count._all;
+      counts.set(row.postId, current);
+    }
+    const mineByPost = new Map(mine.map((row) => [row.postId, row.type]));
+    const apply = (post: any) => {
+      post.reactions = counts.get(post.id) ?? {};
+      post.myReaction = mineByPost.get(post.id) ?? null;
+    };
+    for (const post of posts) {
+      apply(post);
+      if (post.repostOf) apply(post.repostOf);
+    }
+    return posts;
+  }
+
+  private async present(posts: any[], currentUserId: string, withFollow = true) {
+    await Promise.all([
+      withFollow ? this.attachFollowState(posts, currentUserId) : Promise.resolve(posts),
+      this.attachReactions(posts, currentUserId),
+    ]);
+    return posts.map((post) => this.serialize(post));
+  }
+
+  private notify(
+    userId: string,
+    input: Parameters<NotificationsService['create']>[1],
+  ) {
+    void this.notifications.create(userId, input).catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : 'notification failed';
+      this.logger.warn(`Notification was not saved: ${message}`);
+    });
   }
 
   private async attachFollowState(posts: any[], currentUserId: string) {
@@ -76,20 +139,15 @@ export class PostsService {
     return posts;
   }
 
-  private serialize(post: any, currentUserId: string) {
-    const reactions: Record<string, number> = {};
-    for (const like of post.likes ?? []) {
-      reactions[like.type] = (reactions[like.type] ?? 0) + 1;
-    }
-    const myReaction =
-      (post.likes ?? []).find((l: any) => l.userId === currentUserId)?.type ?? null;
-
-    const { likes, ...rest } = post;
+  private serialize(post: any) {
+    const { likes: _likes, reactions, myReaction, ...rest } = post;
+    const counts: Record<string, number> = reactions ?? {};
+    if (rest.repostOf) rest.repostOf = this.serialize(rest.repostOf);
     return {
       ...rest,
-      reactions,
-      reactionCount: post._count?.likes ?? 0,
-      myReaction,
+      reactions: counts,
+      reactionCount: post._count?.likes ?? Object.values(counts).reduce((sum, n) => sum + n, 0),
+      myReaction: myReaction ?? null,
     };
   }
 
@@ -180,6 +238,34 @@ export class PostsService {
     return post;
   }
 
+  private async assertVisible(
+    post: { authorId: string; visibility: PostVisibility; author: unknown },
+    userId: string,
+  ) {
+    const profile = (post.author as { profile?: { visibility?: string | null } | null } | null)?.profile;
+    const [blocked, follows] = await Promise.all([
+      this.blockedIds(userId),
+      post.authorId === userId
+        ? Promise.resolve(null)
+        : this.prisma.follow.findUnique({
+            where: {
+              followerId_followingId: { followerId: userId, followingId: post.authorId },
+            },
+            select: { id: true },
+          }),
+    ]);
+    if (blocked.includes(post.authorId)) {
+      throw new NotFoundException('Post not found');
+    }
+    if (post.authorId === userId) return;
+
+    const authorPrivate = profile?.visibility === 'PRIVATE';
+    const followersOnly = post.visibility === 'FOLLOWERS';
+    if ((authorPrivate || followersOnly) && !follows) {
+      throw new NotFoundException('Post not found');
+    }
+  }
+
   async createFeedPost(authorId: string, dto: CreatePostDto) {
     const content = (dto.content ?? '').trim();
     const attachments = this.sanitizeAttachments(dto.attachments);
@@ -198,8 +284,8 @@ export class PostsService {
       },
       include: this.postInclude(),
     });
-    await this.attachFollowState([post], authorId);
-    return this.serialize(post, authorId);
+    const [presented] = await this.present([post], authorId);
+    return presented;
   }
 
   async feed(currentUserId: string, authorUsername?: string, take = 20, skip = 0) {
@@ -220,20 +306,19 @@ export class PostsService {
       skip,
       include: this.postInclude(),
     });
-    await this.attachFollowState(posts, currentUserId);
 
-    return { posts: posts.map((p) => this.serialize(p, currentUserId)) };
+    return { posts: await this.present(posts, currentUserId) };
   }
 
   async getById(id: string, currentUserId: string) {
-    await this.assertCanView(id, currentUserId);
     const post = await this.prisma.post.findUnique({
       where: { id },
       include: this.postInclude(),
     });
     if (!post) throw new NotFoundException('Post not found');
-    await this.attachFollowState([post], currentUserId);
-    return this.serialize(post, currentUserId);
+    await this.assertVisible(post, currentUserId);
+    const [presented] = await this.present([post], currentUserId);
+    return presented;
   }
 
   async update(userId: string, id: string, dto: UpdatePostDto) {
@@ -270,7 +355,8 @@ export class PostsService {
       });
     });
 
-    return this.serialize(updated, userId);
+    const [presented] = await this.present([updated], userId, false);
+    return presented;
   }
 
   async remove(userId: string, id: string) {
@@ -312,7 +398,7 @@ export class PostsService {
       await this.prisma.like.update({ where: { id: existing.id }, data: { type: dto.type } });
     } else {
       await this.prisma.like.create({ data: { postId, userId, type: dto.type } });
-      await this.notifications.create(post.authorId, {
+      this.notify(post.authorId, {
         type: 'LIKE',
         actorId: userId,
         entityId: postId,
@@ -373,14 +459,15 @@ export class PostsService {
       include: this.postInclude(),
     });
 
-    await this.notifications.create(original.authorId, {
+    this.notify(original.authorId, {
       type: 'REPOST',
       actorId: userId,
       entityId: rootId,
       message: 'reposted your post',
     });
 
-    return this.serialize(created, userId);
+    const [presented] = await this.present([created], userId, false);
+    return presented;
   }
 
   async hide(userId: string, postId: string) {
@@ -485,7 +572,7 @@ export class PostsService {
       },
     });
 
-    await this.notifications.create(post.authorId, {
+    this.notify(post.authorId, {
       type: 'COMMENT',
       actorId: userId,
       entityId: postId,
@@ -498,7 +585,7 @@ export class PostsService {
         select: { authorId: true },
       });
       if (parent) {
-        await this.notifications.create(parent.authorId, {
+        this.notify(parent.authorId, {
           type: 'COMMENT',
           actorId: userId,
           entityId: postId,
@@ -523,14 +610,14 @@ export class PostsService {
       skip,
       include: {
         author: AUTHOR_SELECT,
-        likes: { select: { userId: true } },
+        likes: { where: { userId: currentUserId }, select: { userId: true }, take: 1 },
         _count: { select: { likes: true } },
       },
     });
 
     return comments.map((c) => ({
       ...c,
-      likedByMe: c.likes.some((l) => l.userId === currentUserId),
+      likedByMe: c.likes.length > 0,
       likeCount: c._count.likes,
       likes: undefined,
       _count: undefined,
@@ -615,7 +702,6 @@ export class PostsService {
       skip,
       include: this.postInclude(),
     });
-    await this.attachFollowState(posts, currentUserId);
-    return { posts: posts.map((p) => this.serialize(p, currentUserId)) };
+    return { posts: await this.present(posts, currentUserId) };
   }
 }

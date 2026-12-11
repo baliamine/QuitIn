@@ -8,7 +8,6 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { EmailTokenType } from '@prisma/client';
-import * as bcrypt from 'bcryptjs';
 import { createHash, randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -16,8 +15,9 @@ import { NotificationType } from '@prisma/client';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import { MailService } from './mail.service';
+import { hashPassword, isPasswordCredential, verifyPassword } from './password';
 
-const PUBLIC_USER_SELECT = {
+const PUBLIC_USER_FIELDS = {
   id: true,
   email: true,
   pendingEmail: true,
@@ -38,6 +38,10 @@ const PUBLIC_USER_SELECT = {
       messagingPermission: true,
     },
   },
+} as const;
+
+const PUBLIC_USER_SELECT = {
+  ...PUBLIC_USER_FIELDS,
   _count: {
     select: { posts: true, followers: true, following: true },
   },
@@ -102,24 +106,28 @@ export class AuthService {
     const email = dto.email.toLowerCase().trim();
     const username = dto.username.toLowerCase().trim();
 
+    // Hashing overlaps the uniqueness lookup. A duplicate still fails fast
+    // without waiting for the hash to finish.
+    const passwordHashPromise = hashPassword(dto.password);
     const existing = await this.prisma.user.findFirst({
       where: { OR: [{ email }, { username }] },
       select: { email: true, username: true },
     });
     if (existing) {
+      void passwordHashPromise.catch(() => undefined);
       if (existing.email === email) {
         throw new ConflictException('An account with this email already exists');
       }
       throw new ConflictException('This username is already taken');
     }
 
-    const passwordHash = await bcrypt.hash(dto.password, 12);
+    const passwordHash = await passwordHashPromise;
 
     // Without a mail provider configured, auto-verify so local accounts are not
     // locked out of features that require a confirmed address.
     const autoVerify = !this.mail.isConfigured;
 
-    const user = await this.prisma.user.create({
+    const created = await this.prisma.user.create({
       data: {
         email,
         username,
@@ -132,13 +140,20 @@ export class AuthService {
           },
         },
       },
-      select: PUBLIC_USER_SELECT,
+      select: PUBLIC_USER_FIELDS,
     });
+    // A brand-new account has no posts or follows. Skip the three COUNT queries.
+    const user = { ...created, _count: { posts: 0, followers: 0, following: 0 } };
 
-    await this.notifications.create(user.id, {
-      type: NotificationType.WELCOME,
-      message: 'Welcome to QUITIN! Complete your profile to get started.',
-    });
+    void this.notifications
+      .create(user.id, {
+        type: NotificationType.WELCOME,
+        message: 'Welcome to QUITIN! Complete your profile to get started.',
+      })
+      .catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : 'notification failed';
+        this.logger.warn(`Welcome notification was not saved: ${message}`);
+      });
 
     let emailVerificationSent = false;
     if (!autoVerify) {
@@ -147,28 +162,34 @@ export class AuthService {
         EmailTokenType.VERIFY_EMAIL,
         24 * 60 * 60 * 1000,
       );
-      emailVerificationSent = await this.mail.sendVerificationEmail(email, username, token);
+      // The token is stored before we respond. SMTP/Resend must not hold the
+      // request open; a failed send is logged and the user can resend.
+      emailVerificationSent = true;
+      void this.mail.sendVerificationEmail(email, username, token).then((sent) => {
+        if (!sent) this.logger.warn(`Verification email for ${email} was not accepted`);
+      });
     }
 
     return { user, emailVerificationSent };
   }
 
-  async validateUser(dto: LoginDto) {
+  async authenticate(dto: LoginDto) {
     const email = dto.email.toLowerCase().trim();
     const user = await this.prisma.user.findUnique({
       where: { email },
-      select: { id: true, email: true, username: true, passwordHash: true },
+      select: { ...PUBLIC_USER_SELECT, passwordHash: true },
     });
 
-    if (!user) {
+    if (!user || !(await verifyPassword(dto.password, user.passwordHash))) {
       throw new UnauthorizedException('Invalid email or password');
     }
 
-    const valid = await bcrypt.compare(dto.password, user.passwordHash);
-    if (!valid) {
-      throw new UnauthorizedException('Invalid email or password');
-    }
+    const { passwordHash: _passwordHash, ...safe } = user;
+    return safe;
+  }
 
+  async validateUser(dto: LoginDto) {
+    const user = await this.authenticate(dto);
     return { id: user.id, email: user.email, username: user.username };
   }
 
@@ -214,7 +235,7 @@ export class AuthService {
       throw new BadRequestException('Passwords do not match');
     }
     const record = await this.consumeEmailToken(token, EmailTokenType.RESET_PASSWORD);
-    const passwordHash = await bcrypt.hash(password, 12);
+    const passwordHash = await hashPassword(password);
     await this.prisma.$transaction([
       this.prisma.user.update({
         where: { id: record.userId },
@@ -268,14 +289,14 @@ export class AuthService {
       select: { passwordHash: true },
     });
     if (!user) throw new UnauthorizedException();
-    const valid = await bcrypt.compare(currentPassword, user.passwordHash);
+    const valid = await verifyPassword(currentPassword, user.passwordHash);
     if (!valid) throw new BadRequestException('Your current password is incorrect');
     if (currentPassword === newPassword) {
       throw new BadRequestException('Choose a password different from your current one');
     }
     await this.prisma.user.update({
       where: { id: userId },
-      data: { passwordHash: await bcrypt.hash(newPassword, 12) },
+      data: { passwordHash: await hashPassword(newPassword) },
     });
     return { success: true };
   }
@@ -307,11 +328,11 @@ export class AuthService {
     });
     if (taken) throw new ConflictException('That email address is already in use');
 
-    if (user.passwordHash) {
+    if (isPasswordCredential(user.passwordHash)) {
       if (!currentPassword) {
         throw new BadRequestException('Enter your current password to change your email');
       }
-      const valid = await bcrypt.compare(currentPassword, user.passwordHash);
+      const valid = await verifyPassword(currentPassword, user.passwordHash);
       if (!valid) throw new BadRequestException('Your current password is incorrect');
     } else if (currentPassword) {
       throw new BadRequestException('This account uses social sign-in and has no password');

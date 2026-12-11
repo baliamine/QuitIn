@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { Avatar } from '@/components/ui/Avatar';
 import { Button } from '@/components/ui/Button';
-import { Badge, EmptyState, Spinner } from '@/components/ui/Feedback';
+import { Badge, EmptyState, Skeleton, Spinner } from '@/components/ui/Feedback';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { Textarea } from '@/components/ui/Input';
 import { UserActionsMenu } from '@/components/users/UserActionsMenu';
@@ -124,8 +124,16 @@ export default function ProfilePage() {
 
   if (loading) {
     return (
-      <div className="flex justify-center py-20">
-        <Spinner />
+      <div className="space-y-4" aria-busy="true" aria-label="Loading profile">
+        <Skeleton className="h-36 w-full rounded-xl" />
+        <div className="flex items-center gap-4">
+          <Skeleton className="h-20 w-20 shrink-0 rounded-full" />
+          <div className="flex-1 space-y-2">
+            <Skeleton className="h-5 w-48" />
+            <Skeleton className="h-4 w-32" />
+          </div>
+        </div>
+        <Skeleton className="h-24 w-full" />
       </div>
     );
   }

@@ -39,6 +39,11 @@ export class ConversationsController {
     return this.conversations.findOrCreate(userId, dto);
   }
 
+  @Get('unread-count')
+  unreadCount(@CurrentUser('id') userId: string) {
+    return this.conversations.unreadCount(userId);
+  }
+
   @Get(':id')
   get(@CurrentUser('id') userId: string, @Param('id') id: string) {
     return this.conversations.get(userId, id);

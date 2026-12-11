@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
@@ -26,6 +26,11 @@ export function LoginForm({
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
+  const submitLock = useRef(false);
+
+  useEffect(() => {
+    router.prefetch(redirectTo || '/feed');
+  }, [router, redirectTo]);
 
   function validate() {
     const next: Record<string, string> = {};
@@ -39,15 +44,16 @@ export function LoginForm({
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     setFormError(null);
-    if (!validate()) return;
+    if (!validate() || submitLock.current) return;
+    submitLock.current = true;
     setSubmitting(true);
     try {
       await login(form);
       router.push(redirectTo || '/feed');
-      router.refresh();
     } catch (err) {
       setFormError(err instanceof ApiError ? err.message : 'Could not log you in');
     } finally {
+      submitLock.current = false;
       setSubmitting(false);
     }
   }

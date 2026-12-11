@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Avatar } from '@/components/ui/Avatar';
 import { Button, buttonClasses } from '@/components/ui/Button';
-import { EmptyState, Spinner } from '@/components/ui/Feedback';
+import { EmptyState, Skeleton } from '@/components/ui/Feedback';
 import { useToast } from '@/components/ui/Toast';
 import { notificationsService, usersService } from '@/lib/services';
 import { getSocket } from '@/lib/socket';
@@ -229,8 +229,16 @@ export default function NotificationsPage() {
       </div>
 
       {loading ? (
-        <div className="flex justify-center py-16">
-          <Spinner />
+        <div className="space-y-3" aria-busy="true" aria-label="Loading notifications">
+          {[0, 1, 2, 3].map((item) => (
+            <div key={item} className="flex gap-3 rounded-xl border border-border bg-surface p-4">
+              <Skeleton className="h-10 w-10 shrink-0 rounded-full" />
+              <div className="flex-1 space-y-2">
+                <Skeleton className="h-4 w-2/3" />
+                <Skeleton className="h-3 w-24" />
+              </div>
+            </div>
+          ))}
         </div>
       ) : notifications.length === 0 ? (
         <EmptyState

@@ -57,10 +57,14 @@ export class AuthController {
   @HttpCode(200)
   @Post('login')
   async login(@Body() dto: LoginDto, @Res({ passthrough: true }) res: Response) {
-    const user = await this.auth.validateUser(dto);
-    const token = this.auth.signToken(user);
+    const user = await this.auth.authenticate(dto);
+    const token = this.auth.signToken({
+      id: user.id,
+      email: user.email,
+      username: user.username,
+    });
     res.cookie(this.auth.cookieName, token, this.auth.getCookieOptions(dto.rememberMe));
-    return { user: await this.auth.getMe(user.id) };
+    return { user };
   }
 
   @HttpCode(200)

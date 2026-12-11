@@ -303,6 +303,7 @@ model Post {
 
   @@index([authorId])
   @@index([createdAt])
+  @@index([authorId, createdAt])
   @@index([repostOfId])
   @@index([visibility, createdAt])
   @@map("posts")
@@ -479,6 +480,7 @@ model ConversationParticipant {
 
   @@unique([conversationId, userId])
   @@index([userId])
+  @@index([userId, deletedAt])
   @@map("conversation_participants")
 }
 
@@ -506,6 +508,7 @@ model Message {
   @@index([replyToId])
   @@index([conversationId, createdAt])
   @@index([conversationId, pinnedAt])
+  @@index([conversationId, deletedAt, readAt])
   @@map("messages")
 }
 
@@ -757,6 +760,8 @@ model Notification {
   @@index([userId])
   @@index([createdAt])
   @@index([userId, createdAt])
+  @@index([userId, read])
+  @@index([userId, actorId, type, createdAt])
   @@map("notifications")
 }
 
@@ -832,6 +837,7 @@ model EmailToken {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+  @@index([userId, type])
   @@index([tokenHash])
   @@map("email_tokens")
 }

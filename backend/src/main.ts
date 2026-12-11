@@ -44,7 +44,8 @@ async function bootstrap() {
       res.status(404).end();
       return;
     }
-    res.setHeader('Cache-Control', 'no-store');
+    // Upload names are random UUIDs, so a replaced picture is a new URL.
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
     if (existsSync(local)) {
       res.sendFile(local);
       return;

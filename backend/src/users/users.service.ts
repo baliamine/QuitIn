@@ -7,8 +7,8 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { Prisma, UserRole } from '@prisma/client';
-import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../prisma/prisma.service';
+import { verifyPassword } from '../auth/password';
 import { NotificationsService } from '../notifications/notifications.service';
 import { UpdateProfileDto, ExperienceDto, EducationDto } from './dto/profile.dto';
 import { searchTokens } from '../common/search-text';
@@ -396,11 +396,13 @@ export class UsersService {
 
   async suggestions(currentUserId: string, take = 5) {
     // Recommend users the current user does not already follow.
-    const following = await this.prisma.follow.findMany({
-      where: { followerId: currentUserId },
-      select: { followingId: true },
-    });
-    const blocked = await this.blockedIds(currentUserId);
+    const [following, blocked] = await Promise.all([
+      this.prisma.follow.findMany({
+        where: { followerId: currentUserId },
+        select: { followingId: true },
+      }),
+      this.blockedIds(currentUserId),
+    ]);
     const excluded = [currentUserId, ...following.map((f) => f.followingId), ...blocked];
 
     const users = await this.prisma.user.findMany({
@@ -676,7 +678,7 @@ export class UsersService {
       select: { passwordHash: true },
     });
     if (!user) throw new NotFoundException('User not found');
-    const valid = await bcrypt.compare(password, user.passwordHash);
+    const valid = await verifyPassword(password, user.passwordHash);
     if (!valid) throw new UnauthorizedException('Incorrect password');
 
     const [posts, jobs, messages] = await Promise.all([

@@ -340,12 +340,20 @@ export class NotificationsService {
   }
 
   async unreadCount(userId: string) {
-    const rows = await this.visibleNotifications(userId);
-    // Message badge handles chat unread; keep MESSAGE notifications out of the bell count.
-    return {
-      count: rows.filter((notification) => !notification.read && notification.type !== 'MESSAGE')
-        .length,
-    };
+    // The bell only needs a count. Validating every notification target is reserved
+    // for the list, which is where stale rows are pruned.
+    const blocked = await this.blockedActorIds(userId);
+    const count = await this.prisma.notification.count({
+      where: {
+        userId,
+        read: false,
+        type: { not: 'MESSAGE' },
+        ...(blocked.length
+          ? { OR: [{ actorId: null }, { actorId: { notIn: blocked } }] }
+          : {}),
+      },
+    });
+    return { count };
   }
 
   async markRead(userId: string, id: string) {

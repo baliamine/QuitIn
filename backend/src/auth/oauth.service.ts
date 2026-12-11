@@ -6,8 +6,8 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHmac, randomBytes } from 'crypto';
-import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../prisma/prisma.service';
+import { unusablePasswordHash } from './password';
 import { NotificationsService } from '../notifications/notifications.service';
 
 export type OAuthProvider = 'google' | 'facebook';
@@ -283,12 +283,11 @@ export class OAuthService {
     }
 
     const username = await this.uniqueUsername(email, profile.name);
-    const passwordHash = await bcrypt.hash(randomBytes(32).toString('hex'), 12);
     const user = await this.prisma.user.create({
       data: {
         email,
         username,
-        passwordHash,
+        passwordHash: unusablePasswordHash(),
         emailVerifiedAt: new Date(),
         profile: {
           create: {
@@ -302,10 +301,15 @@ export class OAuthService {
       },
     });
 
-    await this.notifications.create(user.id, {
-      type: 'WELCOME',
-      message: 'Welcome to QUITIN! Complete your profile to get started.',
-    });
+    void this.notifications
+      .create(user.id, {
+        type: 'WELCOME',
+        message: 'Welcome to QUITIN! Complete your profile to get started.',
+      })
+      .catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : 'notification failed';
+        this.logger.warn(`Welcome notification was not saved: ${message}`);
+      });
 
     return user;
   }

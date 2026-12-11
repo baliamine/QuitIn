@@ -40,7 +40,7 @@ export function DashboardStrip({ initial }: { initial?: HomeDashboard | null }) 
     const refresh = () => void load();
     socket.on('notification:new', refresh);
     socket.on('application:updated', refresh);
-    const timer = window.setInterval(refresh, 20_000);
+    const timer = window.setInterval(refresh, 60_000);
     return () => {
       socket.off('notification:new', refresh);
       socket.off('application:updated', refresh);

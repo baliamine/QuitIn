@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Avatar } from '@/components/ui/Avatar';
 import { Button } from '@/components/ui/Button';
 import { EmptyState, Spinner } from '@/components/ui/Feedback';
@@ -271,7 +271,7 @@ function CommentItem({
   );
 }
 
-export function PostCard({
+export const PostCard = memo(function PostCard({
   post,
   onDeleted,
   onUpdated,
@@ -1117,4 +1117,4 @@ export function PostCard({
       </Modal>
     </article>
   );
-}
+});

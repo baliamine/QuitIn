@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
@@ -58,8 +58,13 @@ export function RegisterForm() {
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
+  const submitLock = useRef(false);
 
   const score = useMemo(() => passwordScore(form.password), [form.password]);
+
+  useEffect(() => {
+    router.prefetch('/feed');
+  }, [router]);
 
   function validate() {
     const next: Partial<Record<keyof FormState, string>> = {};
@@ -76,16 +81,17 @@ export function RegisterForm() {
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     setFormError(null);
-    if (!validate()) return;
+    if (!validate() || submitLock.current) return;
+    submitLock.current = true;
     setSubmitting(true);
     try {
       await register(form);
       toast.success('Welcome to QUITIN!');
       router.push('/feed');
-      router.refresh();
     } catch (err) {
       setFormError(err instanceof ApiError ? err.message : 'Could not create your account');
     } finally {
+      submitLock.current = false;
       setSubmitting(false);
     }
   }
