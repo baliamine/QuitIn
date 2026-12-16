@@ -8,7 +8,7 @@ interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
 }
 
 export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
-  { className, label, error, hint, id, ...props },
+  { className, label, error, hint, id, type = 'text', ...props },
   ref,
 ) {
   const inputId = id || props.name;
@@ -29,6 +29,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
           className,
         )}
         {...props}
+        type={type}
       />
       {error ? (
         <p className="mt-1.5 text-xs text-danger">{error}</p>
@@ -38,6 +39,24 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
     </div>
   );
 });
+
+/** Always masked. Callers cannot switch this field to visible text. */
+export const PasswordInput = forwardRef<HTMLInputElement, Omit<InputProps, 'type'>>(
+  function PasswordInput({ className, autoComplete = 'current-password', ...props }, ref) {
+    return (
+      <Input
+        ref={ref}
+        {...props}
+        type="password"
+        autoComplete={autoComplete}
+        autoCapitalize="off"
+        autoCorrect="off"
+        spellCheck={false}
+        className={cn('tracking-[0.2em] placeholder:tracking-normal', className)}
+      />
+    );
+  },
+);
 
 interface TextareaProps extends React.TextareaHTMLAttributes<HTMLTextAreaElement> {
   label?: string;

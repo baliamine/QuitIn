@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Avatar } from '@/components/ui/Avatar';
 import { Button } from '@/components/ui/Button';
-import { Input, Textarea } from '@/components/ui/Input';
+import { Input, PasswordInput, Textarea } from '@/components/ui/Input';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { Modal } from '@/components/ui/Modal';
 import { useToast } from '@/components/ui/Toast';
@@ -84,6 +84,9 @@ export function SettingsClient() {
   const [uploading, setUploading] = useState(false);
   const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
   const [avatarError, setAvatarError] = useState<string | null>(null);
+  const [coverPreview, setCoverPreview] = useState<string | null>(null);
+  const [coverError, setCoverError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [theme, setThemeState] = useState<Theme>('dark');
 
   const [form, setForm] = useState({
@@ -122,6 +125,7 @@ export function SettingsClient() {
     newPassword: '',
     confirmPassword: '',
   });
+  const [passwordError, setPasswordError] = useState<string | null>(null);
   const [emailForm, setEmailForm] = useState({ email: '', currentPassword: '' });
   const [emailBusy, setEmailBusy] = useState(false);
   const [resendingVerification, setResendingVerification] = useState(false);
@@ -190,28 +194,39 @@ export function SettingsClient() {
 
   async function saveProfile() {
     const nextUsername = form.username.trim().toLowerCase();
+    const nextErrors: Record<string, string> = {};
     if (!USERNAME_PATTERN.test(nextUsername)) {
-      toast.error('Use 3-30 letters, numbers, dots, dashes or underscores');
+      nextErrors.username = 'Use 3–30 letters, numbers, dots, dashes or underscores. Spaces are not allowed in the handle.';
+    }
+    if (isCompany && form.company.trim().length > 120) {
+      nextErrors.company = 'Company name must be 120 characters or fewer';
+    }
+    if (form.website.trim() && !/^https?:\/\/.+/i.test(form.website.trim())) {
+      nextErrors.website = 'Include http:// or https://';
+    }
+    setFieldErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) {
+      toast.error('Check the highlighted fields');
       return;
     }
     setSaving(true);
     try {
       const payload: Record<string, unknown> = {
         username: nextUsername,
-        headline: form.headline || undefined,
-        bio: form.bio || undefined,
-        location: form.location || undefined,
-        website: form.website || undefined,
+        headline: form.headline.trim(),
+        bio: form.bio.trim(),
+        location: form.location.trim(),
+        website: form.website.trim(),
+        company: form.company.trim(),
       };
       if (isCompany) {
-        payload.industry = form.industry || undefined;
-        payload.companySize = form.companySize || undefined;
-        payload.foundedYear = form.foundedYear || undefined;
-        payload.culture = form.culture || undefined;
-        payload.benefits = form.benefits || undefined;
-        payload.contactEmail = form.contactEmail || undefined;
+        payload.industry = form.industry.trim();
+        payload.companySize = form.companySize.trim();
+        payload.foundedYear = form.foundedYear.trim();
+        payload.culture = form.culture.trim();
+        payload.benefits = form.benefits.trim();
+        payload.contactEmail = form.contactEmail.trim();
       } else {
-        payload.company = form.company || undefined;
         payload.skills = form.skills
           .split(',')
           .map((s) => s.trim())
@@ -277,13 +292,14 @@ export function SettingsClient() {
 
   async function changePassword() {
     if (passwordForm.newPassword.length < 8) {
-      toast.error('Use at least 8 characters for the new password');
+      setPasswordError('Use at least 8 characters for the new password');
       return;
     }
     if (passwordForm.newPassword !== passwordForm.confirmPassword) {
-      toast.error('New passwords do not match');
+      setPasswordError('New passwords do not match');
       return;
     }
+    setPasswordError(null);
     setChangingPassword(true);
     try {
       await authService.changePassword(
@@ -415,6 +431,50 @@ export function SettingsClient() {
     }
   }
 
+  async function onCoverChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setCoverError(null);
+    const validationError = await validateProfileImage(file);
+    if (validationError) {
+      setCoverError(validationError);
+      return;
+    }
+    const previewUrl = URL.createObjectURL(file);
+    setCoverPreview(previewUrl);
+    setUploading(true);
+    try {
+      const { url } = await uploadService.avatar(file);
+      await usersService.updateProfile({ coverUrl: url });
+      await reloadProfile();
+      toast.success('Cover photo updated');
+    } catch (err) {
+      setCoverError(err instanceof Error ? err.message : 'Could not upload the cover photo.');
+      toast.error(err instanceof Error ? err.message : 'Could not upload the cover photo.');
+    } finally {
+      URL.revokeObjectURL(previewUrl);
+      setCoverPreview(null);
+      setUploading(false);
+    }
+  }
+
+  async function removeCover() {
+    if (uploading) return;
+    setCoverError(null);
+    setUploading(true);
+    try {
+      await usersService.updateProfile({ coverUrl: null });
+      await reloadProfile();
+      toast.success('Cover photo removed');
+    } catch (err) {
+      setCoverError(err instanceof Error ? err.message : 'Could not remove the cover photo.');
+      toast.error(err instanceof Error ? err.message : 'Could not remove the cover photo.');
+    } finally {
+      setUploading(false);
+    }
+  }
+
   if (!user) return null;
 
   return (
@@ -474,14 +534,33 @@ export function SettingsClient() {
               </div>
             </Card>
 
-            <Card>
-              <CardHeader title="Profile picture" />
-              <div className="flex flex-col items-center gap-4 text-center">
-                <Avatar
-                  src={avatarPreview ?? profile?.profile?.avatarUrl}
-                  name={form.headline || profile?.username || user.username}
-                  size="lg"
-                />
+            <Card className="overflow-hidden p-0">
+              <div
+                className={cn(
+                  'relative h-24',
+                  isCompany
+                    ? 'bg-gradient-to-br from-amber-500 via-orange-500 to-rose-500'
+                    : 'bg-gradient-to-br from-sky-500 via-indigo-500 to-violet-500',
+                )}
+              >
+                {(coverPreview || profile?.profile?.coverUrl) && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={coverPreview || profile?.profile?.coverUrl || ''}
+                    alt=""
+                    className="absolute inset-0 h-full w-full object-cover"
+                  />
+                )}
+              </div>
+              <div className="flex flex-col items-center gap-4 px-5 pb-5 text-center">
+                <div className="-mt-8">
+                  <Avatar
+                    src={avatarPreview ?? profile?.profile?.avatarUrl}
+                    name={form.company || form.headline || profile?.username || user.username}
+                    size="lg"
+                    className="ring-4 ring-surface"
+                  />
+                </div>
                 <div className="flex flex-wrap items-center justify-center gap-2">
                   <label className="inline-flex cursor-pointer items-center rounded-lg border border-accent/40 bg-accent/10 px-3 py-2 text-sm font-medium text-accent transition-colors hover:bg-accent/20">
                     <input
@@ -501,10 +580,34 @@ export function SettingsClient() {
                     </Button>
                   )}
                 </div>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <label className="inline-flex cursor-pointer items-center rounded-lg border border-border bg-elevated px-3 py-2 text-sm font-medium text-foreground transition-colors hover:border-strong">
+                    <input
+                      type="file"
+                      name="cover-photo"
+                      aria-label="Upload cover photo"
+                      accept={PROFILE_IMAGE_ACCEPT}
+                      className="hidden"
+                      onChange={(event) => void onCoverChange(event)}
+                      disabled={uploading}
+                    />
+                    {profile?.profile?.coverUrl ? 'Change cover' : 'Add cover'}
+                  </label>
+                  {profile?.profile?.coverUrl && (
+                    <Button size="sm" variant="ghost" onClick={() => void removeCover()} disabled={uploading}>
+                      Remove cover
+                    </Button>
+                  )}
+                </div>
                 <p className="text-xs text-subtle">PNG, JPG, JPEG or WEBP up to 5 MB.</p>
                 {avatarError && (
                   <p role="alert" className="text-xs text-danger">
                     {avatarError}
+                  </p>
+                )}
+                {coverError && (
+                  <p role="alert" className="text-xs text-danger">
+                    {coverError}
                   </p>
                 )}
               </div>
@@ -531,16 +634,27 @@ export function SettingsClient() {
                 }
               />
               <div className="space-y-4">
+                {isCompany && (
+                  <Input
+                    label="Company name"
+                    value={form.company}
+                    onChange={(e) => setForm({ ...form, company: e.target.value })}
+                    error={fieldErrors.company}
+                    hint="Shown as the title on your profile. Spaces are allowed."
+                    placeholder="Acme Studio"
+                  />
+                )}
                 <Input
-                  label={isCompany ? 'Company name' : 'Username'}
+                  label={isCompany ? 'Profile handle' : 'Username'}
                   value={form.username}
                   onChange={(e) => setForm({ ...form, username: e.target.value })}
+                  error={fieldErrors.username}
                   hint={
                     isCompany
-                      ? 'This is your public company name and profile URL.'
+                      ? 'Used in your profile URL: /profile/your-handle. No spaces.'
                       : 'This is your public @handle and profile URL.'
                   }
-                  placeholder={isCompany ? 'Acme Studio' : 'alexdev'}
+                  placeholder={isCompany ? 'acme-studio' : 'alexdev'}
                 />
                 <Input
                   label={isCompany ? 'Tagline' : 'Headline'}
@@ -566,6 +680,7 @@ export function SettingsClient() {
                     label="Website"
                     value={form.website}
                     onChange={(e) => setForm({ ...form, website: e.target.value })}
+                    error={fieldErrors.website}
                     placeholder="https://example.com"
                   />
                 </div>
@@ -800,28 +915,32 @@ export function SettingsClient() {
         <div className="space-y-4">
           <Card>
             <CardHeader title="Change password" />
-            <div className="grid gap-4 sm:grid-cols-3">
-              <Input
+            <p className="mb-4 text-sm text-muted">
+              Passwords stay hidden. Nothing you type here is shown on your profile.
+            </p>
+            <div className="grid max-w-md gap-4">
+              <PasswordInput
                 label="Current password"
-                type="password"
+                name="current-password"
                 autoComplete="current-password"
                 value={passwordForm.currentPassword}
                 onChange={(e) =>
                   setPasswordForm({ ...passwordForm, currentPassword: e.target.value })
                 }
               />
-              <Input
+              <PasswordInput
                 label="New password"
-                type="password"
+                name="new-password"
                 autoComplete="new-password"
                 value={passwordForm.newPassword}
                 onChange={(e) => setPasswordForm({ ...passwordForm, newPassword: e.target.value })}
               />
-              <Input
+              <PasswordInput
                 label="Confirm new password"
-                type="password"
+                name="confirm-password"
                 autoComplete="new-password"
                 value={passwordForm.confirmPassword}
+                error={passwordError ?? undefined}
                 onChange={(e) =>
                   setPasswordForm({ ...passwordForm, confirmPassword: e.target.value })
                 }
@@ -870,9 +989,9 @@ export function SettingsClient() {
                   onChange={(e) => setEmailForm({ ...emailForm, email: e.target.value })}
                   placeholder="you@example.com"
                 />
-                <Input
+                <PasswordInput
                   label="Current password"
-                  type="password"
+                  name="email-current-password"
                   autoComplete="current-password"
                   value={emailForm.currentPassword}
                   onChange={(e) => setEmailForm({ ...emailForm, currentPassword: e.target.value })}
@@ -1005,9 +1124,9 @@ export function SettingsClient() {
           </>
         }
       >
-        <Input
+        <PasswordInput
           label="Password"
-          type="password"
+          name="delete-password"
           autoComplete="current-password"
           value={deletePassword}
           onChange={(e) => setDeletePassword(e.target.value)}
@@ -1139,7 +1258,7 @@ function ExperienceSection({
         location: draft.location || undefined,
         description: draft.description || undefined,
         startDate: draft.startDate ? new Date(draft.startDate).toISOString() : undefined,
-        endDate: draft.endDate ? new Date(draft.endDate).toISOString() : undefined,
+        endDate: draft.current || !draft.endDate ? undefined : new Date(draft.endDate).toISOString(),
         current: draft.current,
       };
       if (editingId) {
@@ -1244,7 +1363,7 @@ function ExperienceSection({
             <Input
               label="End date"
               type="date"
-              value={draft.endDate}
+              value={draft.current ? '' : draft.endDate}
               disabled={draft.current}
               onChange={(e) => setDraft({ ...draft, endDate: e.target.value })}
             />
@@ -1253,7 +1372,13 @@ function ExperienceSection({
             <input
               type="checkbox"
               checked={draft.current}
-              onChange={(e) => setDraft({ ...draft, current: e.target.checked })}
+              onChange={(e) =>
+                setDraft({
+                  ...draft,
+                  current: e.target.checked,
+                  endDate: e.target.checked ? '' : draft.endDate,
+                })
+              }
               className="h-4 w-4 rounded border-border bg-elevated accent-accent"
             />
             I currently work here

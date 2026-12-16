@@ -15,7 +15,7 @@ import { UserCard } from '@/components/users/UserCard';
 import { postsService, recruitmentService, usersService } from '@/lib/services';
 import { OpenRoles } from '@/components/jobs/OpenRoles';
 import { useAuth } from '@/hooks/useAuth';
-import { formatMonthYear } from '@/lib/utils';
+import { cn, formatMonthYear } from '@/lib/utils';
 import type { Post, User } from '@/types';
 
 export default function ProfilePage() {
@@ -147,13 +147,44 @@ export default function ProfilePage() {
     );
   }
 
-  const displayName = profile.profile?.headline || profile.username;
+  const isCompany = profile.role === 'COMPANY';
+  const companyName = profile.profile?.company?.trim();
+  const displayName = isCompany
+    ? companyName && companyName.toLowerCase() !== profile.username
+      ? companyName
+      : profile.username
+    : profile.profile?.headline?.trim() || profile.username;
+  const subtitle = isCompany
+    ? profile.profile?.headline?.trim() || null
+    : profile.profile?.headline?.trim()
+      ? `@${profile.username}`
+      : null;
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
       <div className="space-y-4">
         <Card className="overflow-hidden p-0">
-          <div className="h-28 border-b border-border bg-elevated" />
+          <div
+            className={cn(
+              'relative h-36 border-b border-white/10 sm:h-44',
+              isCompany
+                ? 'bg-gradient-to-br from-amber-500 via-orange-500 to-rose-600'
+                : 'bg-gradient-to-br from-sky-500 via-indigo-500 to-violet-600',
+            )}
+          >
+            {profile.profile?.coverUrl && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={profile.profile.coverUrl}
+                alt=""
+                className="absolute inset-0 h-full w-full object-cover"
+              />
+            )}
+            <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-black/10 to-transparent" />
+            <span className="absolute left-5 top-4 rounded-full bg-black/35 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-white backdrop-blur">
+              {isCompany ? 'Company' : 'Job seeker'}
+            </span>
+          </div>
           <div className="px-5 pb-5">
             <div className="-mt-10 flex items-end justify-between">
               <Avatar
@@ -260,34 +291,35 @@ export default function ProfilePage() {
             </div>
 
             <div className="mt-4">
-              <div className="flex items-center gap-2">
-                <h1 className="text-xl font-bold text-foreground">{displayName}</h1>
-                <Badge
-                  className={`text-xs ${
-                    profile.role === 'COMPANY'
-                      ? 'border-role-company-border bg-role-company text-role-company-foreground'
-                      : 'border-role-jobseeker-border bg-role-jobseeker text-role-jobseeker-foreground'
-                  }`}
-                >
-                  {profile.role === 'COMPANY' ? 'Company' : 'Job seeker'}
-                </Badge>
-              </div>
-              <p className="text-sm text-subtle">@{profile.username}</p>
+              <h1 className="text-2xl font-bold tracking-tight text-foreground">{displayName}</h1>
+              {subtitle && <p className="mt-1 text-sm text-muted">{subtitle}</p>}
+              <p className="mt-0.5 text-sm text-subtle">@{profile.username}</p>
               {profile.profile?.bio && (
                 <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed text-foreground">
                   {profile.profile.bio}
                 </p>
               )}
 
-              <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-subtle">
-                {profile.profile?.location && <span>{profile.profile.location}</span>}
-                {profile.profile?.company && <span>{profile.profile.company}</span>}
+              <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+                {profile.profile?.location && (
+                  <span className="rounded-full bg-elevated px-2.5 py-1 text-muted">{profile.profile.location}</span>
+                )}
+                {!isCompany && profile.profile?.company && (
+                  <span className="rounded-full bg-role-jobseeker px-2.5 py-1 text-role-jobseeker-foreground">
+                    {profile.profile.company}
+                  </span>
+                )}
+                {isCompany && profile.profile?.industry && (
+                  <span className="rounded-full bg-role-company px-2.5 py-1 text-role-company-foreground">
+                    {profile.profile.industry}
+                  </span>
+                )}
                 {profile.profile?.website && (
                   <a
                     href={profile.profile.website}
                     target="_blank"
                     rel="noreferrer noopener"
-                    className="text-accent hover:underline"
+                    className="rounded-full bg-accent/10 px-2.5 py-1 text-accent hover:underline"
                   >
                     {profile.profile.website.replace(/^https?:\/\//, '')}
                   </a>
@@ -311,34 +343,34 @@ export default function ProfilePage() {
                 </Button>
               )}
 
-              <div className="mt-4 flex flex-wrap gap-5 text-sm">
+              <div className="mt-4 flex flex-wrap gap-2 text-sm">
                 {isSelf ? (
                   <>
                     <button
                       type="button"
                       onClick={() => setTab('followers')}
-                      className="text-muted hover:text-foreground"
+                      className="rounded-xl border border-border bg-elevated px-3 py-2 text-left text-muted hover:border-accent/40 hover:text-foreground"
                     >
-                      <strong className="text-foreground">{profile._count?.followers ?? 0}</strong>{' '}
+                      <strong className="block text-base text-foreground">{profile._count?.followers ?? 0}</strong>
                       followers
                     </button>
                     <button
                       type="button"
                       onClick={() => setTab('following')}
-                      className="text-muted hover:text-foreground"
+                      className="rounded-xl border border-border bg-elevated px-3 py-2 text-left text-muted hover:border-accent/40 hover:text-foreground"
                     >
-                      <strong className="text-foreground">{profile._count?.following ?? 0}</strong>{' '}
+                      <strong className="block text-base text-foreground">{profile._count?.following ?? 0}</strong>
                       following
                     </button>
                   </>
                 ) : (
                   <>
-                    <span className="text-muted">
-                      <strong className="text-foreground">{profile._count?.followers ?? 0}</strong>{' '}
+                    <span className="rounded-xl border border-border bg-elevated px-3 py-2 text-muted">
+                      <strong className="block text-base text-foreground">{profile._count?.followers ?? 0}</strong>
                       followers
                     </span>
-                    <span className="text-muted">
-                      <strong className="text-foreground">{profile._count?.following ?? 0}</strong>{' '}
+                    <span className="rounded-xl border border-border bg-elevated px-3 py-2 text-muted">
+                      <strong className="block text-base text-foreground">{profile._count?.following ?? 0}</strong>
                       following
                     </span>
                   </>
@@ -346,9 +378,10 @@ export default function ProfilePage() {
                 <button
                   type="button"
                   onClick={() => setTab('posts')}
-                  className="text-muted hover:text-foreground"
+                  className="rounded-xl border border-border bg-elevated px-3 py-2 text-left text-muted hover:border-accent/40 hover:text-foreground"
                 >
-                  <strong className="text-foreground">{profile._count?.posts ?? 0}</strong> posts
+                  <strong className="block text-base text-foreground">{profile._count?.posts ?? 0}</strong>
+                  posts
                 </button>
               </div>
 
@@ -361,7 +394,7 @@ export default function ProfilePage() {
           </div>
         </Card>
 
-        <div className="flex gap-1 border-b border-border">
+        <div className="flex gap-1 rounded-xl border border-border bg-surface p-1">
           {(isSelf
             ? (['posts', 'about', 'followers', 'following'] as const)
             : (['posts', 'about'] as const)
@@ -369,11 +402,14 @@ export default function ProfilePage() {
             <button
               key={value}
               onClick={() => setTab(value)}
-              className={`border-b-2 px-4 py-2.5 text-sm font-medium capitalize transition-colors ${
+              className={cn(
+                'rounded-lg px-4 py-2 text-sm font-medium capitalize transition-colors',
                 tab === value
-                  ? 'border-accent text-foreground'
-                  : 'border-transparent text-subtle hover:text-foreground'
-              }`}
+                  ? isCompany
+                    ? 'bg-role-company text-role-company-foreground'
+                    : 'bg-role-jobseeker text-role-jobseeker-foreground'
+                  : 'text-subtle hover:bg-elevated hover:text-foreground',
+              )}
             >
               {value}
             </button>
@@ -393,7 +429,15 @@ export default function ProfilePage() {
             ))
           )
         ) : tab === 'about' ? (
-          <AboutSection profile={profile} isSelf={isSelf} />
+          <AboutSection
+            profile={profile}
+            isSelf={isSelf}
+            onBioSaved={(bio) =>
+              setProfile((current) =>
+                current?.profile ? { ...current, profile: { ...current.profile, bio } } : current,
+              )
+            }
+          />
         ) : connectionsLoading ? (
           <div className="flex justify-center py-12">
             <Spinner />
@@ -450,12 +494,14 @@ export default function ProfilePage() {
             <CompanyFacts profile={profile} />
           ) : (
           <>
-          <Card>
+          <Card className="border-role-jobseeker-border bg-gradient-to-br from-role-jobseeker/50 to-surface">
             <CardHeader title="Skills" />
             {profile.profile?.skills && profile.profile.skills.length > 0 ? (
               <div className="flex flex-wrap gap-2">
                 {profile.profile.skills.map((skill) => (
-                  <Badge key={skill.id}>{skill.name}</Badge>
+                  <Badge key={skill.id} className="border-role-jobseeker-border bg-role-jobseeker text-role-jobseeker-foreground">
+                    {skill.name}
+                  </Badge>
                 ))}
               </div>
             ) : (
@@ -511,15 +557,28 @@ export default function ProfilePage() {
   );
 }
 
-function AboutSection({ profile, isSelf }: { profile: User; isSelf: boolean }) {
+function AboutSection({
+  profile,
+  isSelf,
+  onBioSaved,
+}: {
+  profile: User;
+  isSelf: boolean;
+  onBioSaved: (bio: string) => void;
+}) {
   const toast = useToast();
   const [bio, setBio] = useState(profile.profile?.bio ?? '');
   const [saving, setSaving] = useState(false);
 
+  useEffect(() => {
+    setBio(profile.profile?.bio ?? '');
+  }, [profile.profile?.bio]);
+
   async function saveBio() {
     setSaving(true);
     try {
-      await usersService.updateProfile({ bio });
+      await usersService.updateProfile({ bio: bio.trim() });
+      onBioSaved(bio.trim());
       toast.success('About updated');
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not update the about');
@@ -542,7 +601,12 @@ function AboutSection({ profile, isSelf }: { profile: User; isSelf: boolean }) {
               placeholder="Tell your network about yourself…"
             />
             <div className="flex justify-end">
-              <Button size="sm" onClick={() => void saveBio()} loading={saving} disabled={!bio.trim()}>
+              <Button
+                size="sm"
+                onClick={() => void saveBio()}
+                loading={saving}
+                disabled={bio.trim() === (profile.profile?.bio ?? '').trim()}
+              >
                 Save changes
               </Button>
             </div>
@@ -634,16 +698,16 @@ function CompanyFacts({ profile }: { profile: User }) {
   ].filter((item) => item[1]);
   return (
     <>
-      <Card>
+      <Card className="border-role-company-border bg-gradient-to-br from-role-company/60 to-surface">
         <CardHeader title="Company" />
         {facts.length === 0 ? (
           <p className="text-sm text-subtle">Add industry, headquarters and team size in Settings.</p>
         ) : (
           <dl className="space-y-2 text-sm">
             {facts.map(([label, value]) => (
-              <div key={label} className="flex justify-between gap-3">
+              <div key={String(label)} className="flex justify-between gap-3 rounded-lg bg-surface/70 px-3 py-2">
                 <dt className="text-subtle">{label}</dt>
-                <dd className="text-right text-foreground">{value}</dd>
+                <dd className="text-right font-medium text-foreground">{value}</dd>
               </div>
             ))}
           </dl>

@@ -109,10 +109,6 @@ export class UsersService {
     }
 
     return this.prisma.$transaction(async (tx) => {
-      const user = await tx.user.findUnique({
-        where: { id: userId },
-        select: { role: true },
-      });
       const normalizedUsername = username === undefined ? undefined : this.normalizeUsername(username);
 
       if (normalizedUsername) {
@@ -132,7 +128,6 @@ export class UsersService {
         data: {
           ...rest,
           ...(avatarUrl !== undefined ? { avatarUrl } : {}),
-          ...(user?.role === 'COMPANY' && normalizedUsername ? { company: normalizedUsername } : {}),
         },
       });
 
@@ -158,7 +153,8 @@ export class UsersService {
   async addExperience(userId: string, dto: ExperienceDto) {
     await this.assertJobseeker(userId);
     const profile = await this.getProfileOrThrow(userId);
-    this.assertDates(dto.startDate, dto.endDate);
+    const current = dto.current ?? false;
+    this.assertDates(dto.startDate, current ? undefined : dto.endDate);
     return this.prisma.experience.create({
       data: {
         profileId: profile.id,
@@ -167,8 +163,8 @@ export class UsersService {
         location: dto.location,
         description: dto.description,
         startDate: dto.startDate ? new Date(dto.startDate) : null,
-        endDate: dto.endDate ? new Date(dto.endDate) : null,
-        current: dto.current ?? false,
+        endDate: current || !dto.endDate ? null : new Date(dto.endDate),
+        current,
       },
     });
   }
@@ -180,7 +176,8 @@ export class UsersService {
     if (!experience || experience.profileId !== profile.id) {
       throw new ForbiddenException('You cannot modify this experience');
     }
-    this.assertDates(dto.startDate, dto.endDate);
+    const current = dto.current ?? false;
+    this.assertDates(dto.startDate, current ? undefined : dto.endDate);
     return this.prisma.experience.update({
       where: { id },
       data: {
@@ -189,8 +186,8 @@ export class UsersService {
         location: dto.location,
         description: dto.description,
         startDate: dto.startDate ? new Date(dto.startDate) : null,
-        endDate: dto.endDate ? new Date(dto.endDate) : null,
-        current: dto.current ?? false,
+        endDate: current || !dto.endDate ? null : new Date(dto.endDate),
+        current,
       },
     });
   }
