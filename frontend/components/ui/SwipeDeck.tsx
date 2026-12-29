@@ -14,6 +14,7 @@ interface SwipeDeckProps<T> {
   onSwipe: (item: T, direction: SwipeDirection) => Promise<SwipeResult> | SwipeResult;
   labels: { left: string; right: string; up: string };
   empty: ReactNode;
+  tall?: boolean;
 }
 
 function damp(value: number) {
@@ -27,7 +28,7 @@ function damp(value: number) {
  * A card stack you can drag in any direction. A short drag springs back.
  * Only a committed flick, arrow key, or button runs the action.
  */
-export function SwipeDeck<T>({ items, itemKey, renderCard, onSwipe, labels, empty }: SwipeDeckProps<T>) {
+export function SwipeDeck<T>({ items, itemKey, renderCard, onSwipe, labels, empty, tall }: SwipeDeckProps<T>) {
   const { t } = useLocale();
   const top = items[0];
   const topKey = top ? itemKey(top) : '';
@@ -129,14 +130,16 @@ export function SwipeDeck<T>({ items, itemKey, renderCard, onSwipe, labels, empt
         }
       }}
     >
-      <div className="relative mx-auto h-[340px] w-full max-w-md sm:h-[440px]">
+      <div className={`relative mx-auto w-full ${tall ? 'h-[460px] max-w-lg sm:h-[500px]' : 'h-[320px] max-w-md sm:h-[360px]'}`}>
         {items.slice(1, 3).reverse().map((item, index, list) => {
           const depth = list.length - index;
           return (
             <div
               key={itemKey(item)}
               aria-hidden
-              className="absolute inset-x-3 top-0 h-[300px] rounded-3xl border border-border bg-surface shadow-[var(--shadow)] sm:h-[400px]"
+              className={`absolute inset-x-3 top-0 rounded-3xl border border-border bg-surface shadow-[var(--shadow)] ${
+                tall ? 'h-[410px] sm:h-[450px]' : 'h-[280px] sm:h-[320px]'
+              }`}
               style={{
                 transform: `translateY(${depth * 12}px) scale(${activeExit ? 1 - (depth - 1) * 0.04 : 1 - depth * 0.04})`,
                 opacity: 1 - depth * 0.08,
@@ -148,7 +151,9 @@ export function SwipeDeck<T>({ items, itemKey, renderCard, onSwipe, labels, empt
 
         <div
           className={cn(
-            'absolute inset-x-0 top-0 h-[300px] cursor-grab touch-none rounded-3xl border border-border bg-surface shadow-[var(--shadow)] active:cursor-grabbing sm:h-[400px]',
+            `absolute inset-x-0 top-0 cursor-grab touch-none rounded-3xl border border-border bg-surface shadow-[var(--shadow)] active:cursor-grabbing ${
+              tall ? 'h-[410px] sm:h-[450px]' : 'h-[280px] sm:h-[320px]'
+            }`,
             busy && 'pointer-events-none',
           )}
           style={{
@@ -167,7 +172,7 @@ export function SwipeDeck<T>({ items, itemKey, renderCard, onSwipe, labels, empt
         </div>
       </div>
 
-      <div className="mx-auto mt-2 flex max-w-md items-center justify-center gap-3">
+      <div className={`mx-auto mt-2 flex items-center justify-center gap-3 ${tall ? 'max-w-lg' : 'max-w-md'}`}>
         <DeckButton label={labels.left} disabled={busy} onClick={() => void commit('left')} tone="blush">
           <path d="M7 7l10 10M17 7 7 17" strokeLinecap="round" />
         </DeckButton>

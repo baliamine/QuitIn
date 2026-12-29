@@ -61,19 +61,23 @@ export function ReportView({ report, documentId }: { report: CvReport; documentI
 
   return (
     <div className="space-y-4">
-      <section className="grid gap-4 rounded-2xl border border-border bg-surface p-4 lg:grid-cols-[160px_1fr]">
+      <section className="grid gap-4 rounded-3xl border border-border bg-[radial-gradient(circle_at_top_left,var(--lavender-bg),transparent_40%),var(--surface)] p-5 lg:grid-cols-[180px_1fr]">
         <div className="text-center">
           <p className="text-xs font-semibold uppercase tracking-wide text-subtle">ATS score</p>
           {score == null ? (
             <p className="mt-4 text-sm text-muted">No score. This file has no readable text.</p>
           ) : (
-            <p className={`mx-auto mt-3 flex h-20 w-20 items-center justify-center rounded-full text-3xl font-semibold tabular-nums ${scoreTone(score)}`}>
+            <p className={`mx-auto mt-3 flex h-24 w-24 items-center justify-center rounded-full border-4 border-current text-3xl font-semibold tabular-nums ${scoreTone(score)}`}>
               {score}
             </p>
           )}
-          {report.narrative.provider && (
+          {report.narrative.provider ? (
             <p className="status-shortlisted mx-auto mt-3 w-fit rounded-full px-2.5 py-0.5 text-[11px] font-semibold">
               {report.narrative.provider}
+            </p>
+          ) : (
+            <p className="mx-auto mt-3 w-fit rounded-full bg-elevated px-2.5 py-0.5 text-[11px] font-semibold text-muted">
+              Text read
             </p>
           )}
         </div>

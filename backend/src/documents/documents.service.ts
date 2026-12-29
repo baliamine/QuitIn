@@ -33,18 +33,59 @@ export interface StoredUpload {
 
 @Injectable()
 export class DocumentsService {
+  private readonly textCache = new Map<string, { at: number; name: string; mimeType: string; text: string }>();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwt: JwtService,
     private readonly media: MediaStorage,
   ) {}
 
-  latestCv(userId: string) {
+  async latestCv(userId: string) {
+    const profile = await this.prisma.profile.findUnique({
+      where: { userId },
+      select: { activeCvId: true },
+    });
+    if (profile?.activeCvId) {
+      const active = await this.prisma.document.findFirst({
+        where: { id: profile.activeCvId, ownerId: userId, kind: DocumentKind.CV },
+        select: { id: true, kind: true, name: true, mimeType: true, size: true, createdAt: true },
+      });
+      if (active) return active;
+    }
     return this.prisma.document.findFirst({
       where: { ownerId: userId, kind: DocumentKind.CV },
       orderBy: { createdAt: 'desc' },
       select: { id: true, kind: true, name: true, mimeType: true, size: true, createdAt: true },
     });
+  }
+
+  async listCvs(userId: string) {
+    const [items, active] = await Promise.all([
+      this.prisma.document.findMany({
+        where: { ownerId: userId, kind: DocumentKind.CV, applicationId: null },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true, kind: true, name: true, mimeType: true, size: true, createdAt: true },
+      }),
+      this.latestCv(userId),
+    ]);
+    return {
+      activeId: active?.id ?? null,
+      items: items.map((item) => ({ ...item, active: item.id === active?.id })),
+    };
+  }
+
+  async selectCv(userId: string, documentId: string) {
+    const document = await this.prisma.document.findFirst({
+      where: { id: documentId, ownerId: userId, kind: DocumentKind.CV },
+      select: { id: true, kind: true, name: true, mimeType: true, size: true, createdAt: true },
+    });
+    if (!document) throw new NotFoundException('CV not found');
+    await this.prisma.profile.updateMany({
+      where: { userId },
+      data: { activeCvId: document.id },
+    });
+    return { ...document, active: true };
   }
 
   async save(userId: string, kind: DocumentKind, file: StoredUpload) {
@@ -67,6 +108,12 @@ export class DocumentsService {
         },
         select: { id: true, kind: true, name: true, mimeType: true, size: true, createdAt: true },
       });
+      if (kind === DocumentKind.CV) {
+        await this.prisma.profile.updateMany({
+          where: { userId },
+          data: { activeCvId: document.id },
+        });
+      }
       return document;
     } catch (error) {
       await this.removeFromDisk(file?.filename);
@@ -134,17 +181,67 @@ export class DocumentsService {
 
   async readText(userId: string, documentId: string) {
     await this.assertCanRead(userId, documentId);
+    const cached = this.textCache.get(documentId);
+    if (cached && Date.now() - cached.at < 10 * 60 * 1000) {
+      return { name: cached.name, mimeType: cached.mimeType, text: cached.text };
+    }
     const document = await this.prisma.document.findUnique({
       where: { id: documentId },
       select: { storageKey: true, mimeType: true, name: true },
     });
     if (!document) throw new NotFoundException('Document not found');
     const buffer = await this.readBytes(document.storageKey);
-    return {
+    const extracted = {
       name: document.name,
       mimeType: document.mimeType,
       text: await extractDocumentText(buffer, document.mimeType),
     };
+    this.textCache.set(documentId, { at: Date.now(), ...extracted });
+    if (this.textCache.size > 80) {
+      const oldest = this.textCache.keys().next().value;
+      if (oldest) this.textCache.delete(oldest);
+    }
+    return extracted;
+  }
+
+  async deleteOwned(userId: string, documentId: string) {
+    const document = await this.prisma.document.findUnique({
+      where: { id: documentId },
+      select: { id: true, ownerId: true, kind: true, applicationId: true, storageKey: true },
+    });
+    if (!document || document.ownerId !== userId) {
+      throw new NotFoundException('Document not found');
+    }
+    if (document.applicationId) {
+      throw new BadRequestException('This CV is attached to an application and cannot be deleted.');
+    }
+    await this.prisma.document.delete({ where: { id: document.id } });
+    this.textCache.delete(document.id);
+    await this.removeFromDisk(document.storageKey);
+    if (document.kind === DocumentKind.CV) {
+      const profile = await this.prisma.profile.findUnique({
+        where: { userId },
+        select: { activeCvId: true },
+      });
+      if (!profile?.activeCvId || profile.activeCvId === document.id) {
+        const fallback = await this.prisma.document.findFirst({
+          where: { ownerId: userId, kind: DocumentKind.CV, applicationId: null },
+          orderBy: { createdAt: 'desc' },
+          select: { id: true },
+        });
+        await this.prisma.profile.updateMany({
+          where: { userId },
+          data: { activeCvId: fallback?.id ?? null },
+        });
+      }
+    }
+    return { deleted: true, id: document.id };
+  }
+
+  async deleteLatestCv(userId: string) {
+    const latest = await this.latestCv(userId);
+    if (!latest) return { deleted: false, id: null };
+    return this.deleteOwned(userId, latest.id);
   }
 
   private async open(documentId: string) {

@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Post, Query } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
-import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsBoolean, IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RecruitmentService } from './recruitment.service';
@@ -8,6 +8,10 @@ import { RecruitmentService } from './recruitment.service';
 class AnalyzeCvDto {
   @IsString()
   documentId: string;
+
+  @IsOptional()
+  @IsBoolean()
+  fast?: boolean;
 }
 
 class ImproveCvDto {
@@ -43,7 +47,7 @@ export class RecruitmentController {
   @Roles(UserRole.JOBSEEKER)
   @Post('cv/analyze')
   analyzeCv(@CurrentUser('id') userId: string, @Body() dto: AnalyzeCvDto) {
-    return this.recruitment.analyzeCv(userId, dto.documentId);
+    return this.recruitment.analyzeCv(userId, dto.documentId, dto.fast === true);
   }
 
   @Roles(UserRole.JOBSEEKER)
@@ -60,9 +64,13 @@ export class RecruitmentController {
 
   @Roles(UserRole.JOBSEEKER)
   @Get('matches')
-  matches(@CurrentUser('id') userId: string, @Query('documentId') documentId?: string) {
+  matches(
+    @CurrentUser('id') userId: string,
+    @Query('documentId') documentId?: string,
+    @Query('fast') fast?: string,
+  ) {
     const id = typeof documentId === 'string' && documentId.trim() ? documentId.trim() : undefined;
-    return this.recruitment.recommendJobs(userId, id);
+    return this.recruitment.recommendJobs(userId, id, fast === '1' || fast === 'true');
   }
 
   @Roles(UserRole.COMPANY)

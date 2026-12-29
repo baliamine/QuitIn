@@ -66,6 +66,41 @@ describe('buildCvProfile', () => {
     expect(profile.ats.score).toBeLessThanOrEqual(100);
   });
 
+  it('reads a designed PDF whose headings and dates were extracted as spaced letters', () => {
+    const designed = `French
+English
+Faculty of Economics and Management Sciences of Tunis FSEGT
+Licence in Business Intelligence
+2020-2023
+F U N D A M E N T A L S K I L L S
+Programming languages: Java Swing, C, PHP, JavaScript, Python.
+L A N G U A G E S
+E D U C A T I O N
+J U N I O R W E B D E V E L O P E R
+Farah Bali
+Tunis
+farah@example.com
+53 260 984
+PROFESSIONAL EXPERIENCES
+Novencia- Zone4code
+Full-stack JavaScript developer
+j u l - P r e s e n t
+Developed CRUD Functionality for Events Club API
+Technologies : React.js, Node.js, MongoDB
+A B O U T M E
+I've recently graduated with a degree in Business Intelligence. My proficiency spans React, Node.js, MongoDB, PostgreSQL, and TypeScript.`;
+    const profile = buildCvProfile('', designed);
+    expect(profile.fullName).toBe('Farah Bali');
+    expect(profile.email).toBe('farah@example.com');
+    expect(profile.skills).toEqual(expect.arrayContaining(['JavaScript', 'React', 'Node.js', 'MongoDB']));
+    expect(profile.experience[0]?.title.toLowerCase()).toContain('developer');
+    expect(profile.experience[0]?.company).toMatch(/Novencia/i);
+    expect(profile.education.some((item) => /faculty|fsegt/i.test(item.school))).toBe(true);
+    expect(profile.languages.map((item) => item.name)).toEqual(expect.arrayContaining(['French', 'English']));
+    expect(profile.ats.score).toBeGreaterThan(50);
+    expect(profile.isCv).toBe(true);
+  });
+
   it('reads sections from the CV text when the model returns nothing', () => {
     const profile = buildCvProfile('not json', CV);
     expect(profile.extractedBy).toBe('text');

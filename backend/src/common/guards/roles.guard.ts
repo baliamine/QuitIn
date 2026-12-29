@@ -18,9 +18,16 @@ export class RolesGuard implements CanActivate {
     ]);
     if (!roles?.length || context.getType() !== 'http') return true;
 
-    const request = context.switchToHttp().getRequest<{ user?: { id?: string } }>();
+    const request = context.switchToHttp().getRequest<{ user?: { id?: string; role?: UserRole } }>();
     const userId = request.user?.id;
     if (!userId) throw new ForbiddenException('You do not have access to this action');
+
+    if (request.user?.role) {
+      if (!roles.includes(request.user.role)) {
+        throw new ForbiddenException('You do not have access to this action');
+      }
+      return true;
+    }
 
     const user = await this.prisma.user.findUnique({
       where: { id: userId },

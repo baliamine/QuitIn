@@ -5,6 +5,7 @@ import { ExtractJwt, Strategy } from 'passport-jwt';
 import { Request } from 'express';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { PrismaService } from '../prisma/prisma.service';
+import { readSession, writeSession } from './session-cache';
 
 export interface JwtPayload {
   sub: string;
@@ -37,13 +38,18 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     if (!payload?.sub || payload.purpose) {
       throw new UnauthorizedException();
     }
+    const cached = readSession(payload.sub);
+    if (cached && (payload.tv ?? 0) === cached.tokenVersion) {
+      return { id: cached.id, email: cached.email, username: cached.username, role: cached.role };
+    }
     const user = await this.prisma.user.findUnique({
       where: { id: payload.sub },
-      select: { id: true, email: true, username: true, tokenVersion: true },
+      select: { id: true, email: true, username: true, role: true, tokenVersion: true },
     });
     if (!user || (payload.tv ?? 0) !== user.tokenVersion) {
       throw new UnauthorizedException();
     }
-    return { id: user.id, email: user.email, username: user.username };
+    writeSession(user);
+    return { id: user.id, email: user.email, username: user.username, role: user.role };
   }
 }

@@ -371,6 +371,16 @@ export const documentsService = {
     api.get<{ id: string; name: string; mimeType: string; size: number; createdAt: string } | null>(
       '/documents/cv/latest',
     ),
+  listCvs: () =>
+    api.get<{
+      activeId: string | null;
+      items: { id: string; name: string; mimeType: string; size: number; createdAt: string; active: boolean }[];
+    }>('/documents/cv'),
+  selectCv: (id: string) =>
+    api.post<{ id: string; name: string; mimeType: string; size: number; createdAt: string; active: boolean }>(
+      `/documents/cv/${id}/select`,
+      {},
+    ),
   cv: (file: File) => {
     const form = new FormData();
     form.append('file', file);
@@ -380,6 +390,8 @@ export const documentsService = {
       true,
     );
   },
+  deleteCv: (id?: string) =>
+    id ? api.delete<{ deleted: boolean; id: string | null }>(`/documents/${id}`) : api.delete<{ deleted: boolean; id: string | null }>('/documents/cv'),
   attachment: (file: File) => {
     const form = new FormData();
     form.append('file', file);
@@ -446,17 +458,18 @@ export interface InterviewItem {
 }
 
 export const recruitmentService = {
-  analyzeCv: (documentId: string) =>
-    api.post<CvReport>('/recruitment/cv/analyze', { documentId }),
+  analyzeCv: (documentId: string, fast = false) =>
+    api.post<CvReport>('/recruitment/cv/analyze', { documentId, fast }),
   improveCv: (documentId: string, section: 'summary' | 'experience' | 'skills') =>
     api.post<{ section: string; narrative: { available: boolean; text: string | null; error: string | null } }>(
       '/recruitment/cv/improve',
       { documentId, section },
     ),
   analyzeApplication: (id: string) => api.post<CvReport>(`/recruitment/applications/${id}/analyze`, {}),
-  matches: (documentId?: string) => {
+  matches: (documentId?: string, fast = false) => {
     const qs = new URLSearchParams();
     if (documentId) qs.set('documentId', documentId);
+    if (fast) qs.set('fast', '1');
     const query = qs.toString();
     return api.get<JobMatches>(`/recruitment/matches${query ? `?${query}` : ''}`);
   },
@@ -544,7 +557,9 @@ export interface CvReport {
 
 export interface JobMatches {
   sourceReady: boolean;
+  documentId?: string | null;
   documentName: string | null;
+  refined?: boolean;
   profile: CvProfile;
   jobs: {
     id: string;

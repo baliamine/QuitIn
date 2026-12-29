@@ -699,7 +699,7 @@ export class AiService {
     let lastError: Error | null = null;
     for (const attempt of attempts) {
       try {
-        const timeoutMs = json ? Math.min(MAX_TIMEOUT_MS, Math.max(attempt.timeoutMs, 55_000)) : attempt.timeoutMs;
+        const timeoutMs = json ? Math.min(MAX_TIMEOUT_MS, Math.max(attempt.timeoutMs, 12_000)) : attempt.timeoutMs;
         const text = await this.completeOnce({ ...attempt, timeoutMs }, system, user, json);
         return { text, provider: attempt.name };
       } catch (err) {

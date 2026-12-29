@@ -32,10 +32,10 @@ export class RecruitmentService {
     private readonly ai: AiService,
   ) {}
 
-  async analyzeCv(userId: string, documentId: string) {
+  async analyzeCv(userId: string, documentId: string, fast = false) {
     await this.assertRole(userId, UserRole.JOBSEEKER);
     const extracted = await this.documents.readText(userId, documentId);
-    return this.report(extracted.name, extracted.text, null);
+    return this.report(extracted.name, extracted.text, null, fast);
   }
 
   async improveCv(userId: string, documentId: string, section: 'summary' | 'experience' | 'skills') {
@@ -99,11 +99,18 @@ export class RecruitmentService {
     return { ...report, advisory: 'This report is advisory. It does not change the application status.' };
   }
 
-  async recommendJobs(userId: string, documentId?: string) {
+  async recommendJobs(userId: string, documentId?: string, fast = false) {
     await this.assertRole(userId, UserRole.JOBSEEKER);
-    const extracted = documentId ? await this.documents.readText(userId, documentId) : null;
-    const source = extracted?.text ?? (await this.candidateSource(userId));
-    const profile = await this.profileFor(source);
+    const latest = documentId ? null : await this.documents.latestCv(userId);
+    const extracted = documentId
+      ? await this.documents.readText(userId, documentId)
+      : latest
+        ? await this.documents.readText(userId, latest.id)
+        : null;
+    const source = extracted?.text
+      ? [extracted.text, await this.profileSource(userId)].filter(Boolean).join('\n')
+      : await this.candidateSource(userId);
+    const profile = fast ? this.localProfile(source) : await this.profileFor(source);
     const jobs = await this.prisma.job.findMany({
       where: { status: JobStatus.OPEN },
       orderBy: { createdAt: 'desc' },
@@ -129,7 +136,9 @@ export class RecruitmentService {
       .sort((a, b) => b.fit.score - a.fit.score);
     return {
       sourceReady: source.trim().length > 40 && profile.isCv,
-      documentName: extracted?.name ?? null,
+      documentId: documentId ?? latest?.id ?? null,
+      documentName: extracted?.name ?? latest?.name ?? null,
+      refined: !fast && Boolean(profile.provider),
       profile,
       jobs: ranked.map((item) => ({
         id: item.job.id,
@@ -178,34 +187,35 @@ export class RecruitmentService {
         },
       },
     });
-    const ranked = [];
-    for (const application of applications) {
-      const cv = application.documents[0];
-      const cvText = cv ? (await this.safeText(userId, cv.id)).text : '';
-      const profileText = [
-        application.applicant.profile?.headline,
-        application.applicant.profile?.bio,
-        ...(application.applicant.profile?.skills.map((skill) => skill.name) ?? []),
-      ]
-        .filter(Boolean)
-        .join(' ');
-      const source = `${cvText}\n${profileText}`;
-      const local = buildCvProfile('', source);
-      const match = fitJob(local, { title: job.title, description: job.description, location: job.location }, source);
-      ranked.push({
-        applicationId: application.id,
-        candidateId: application.applicant.id,
-        username: application.applicant.username,
-        headline: application.applicant.profile?.headline ?? null,
-        avatarUrl: application.applicant.profile?.avatarUrl ?? null,
-        status: application.status,
-        score: match.score,
-        matched: match.matched,
-        missing: match.missing,
-        why: match.why,
-        hasCv: Boolean(cv),
-      });
-    }
+    const ranked = await Promise.all(
+      applications.map(async (application) => {
+        const cv = application.documents[0];
+        const cvText = cv ? (await this.safeText(userId, cv.id)).text : '';
+        const profileText = [
+          application.applicant.profile?.headline,
+          application.applicant.profile?.bio,
+          ...(application.applicant.profile?.skills.map((skill) => skill.name) ?? []),
+        ]
+          .filter(Boolean)
+          .join(' ');
+        const source = `${cvText}\n${profileText}`;
+        const local = buildCvProfile('', source);
+        const match = fitJob(local, { title: job.title, description: job.description, location: job.location }, source);
+        return {
+          applicationId: application.id,
+          candidateId: application.applicant.id,
+          username: application.applicant.username,
+          headline: application.applicant.profile?.headline ?? null,
+          avatarUrl: application.applicant.profile?.avatarUrl ?? null,
+          status: application.status,
+          score: match.score,
+          matched: match.matched,
+          missing: match.missing,
+          why: match.why,
+          hasCv: Boolean(cv),
+        };
+      }),
+    );
     ranked.sort((a, b) => b.score - a.score);
     return { jobId, title: job.title, applicants: ranked, advisory: 'Ranking is advisory and does not reject anyone.' };
   }
@@ -353,9 +363,9 @@ export class RecruitmentService {
     return { candidates: rows.map((row) => row.candidate) };
   }
 
-  private async report(name: string, text: string, jobText: string | null) {
+  private async report(name: string, text: string, jobText: string | null, fast = false) {
     const readable = text.trim().length >= 40;
-    const profile = await this.profileFor(text);
+    const profile = fast ? this.localProfile(text) : await this.profileFor(text);
     const signals = sectionFlags(profile);
     const missing = readable
       ? Object.entries(signals)
@@ -391,6 +401,10 @@ export class RecruitmentService {
       },
       profile,
     };
+  }
+
+  private localProfile(text: string): CvProfile {
+    return buildCvProfile('', text);
   }
 
   private async profileFor(text: string): Promise<CvProfile> {
@@ -434,6 +448,32 @@ export class RecruitmentService {
         provider: null as string | null,
       };
     }
+  }
+
+  private async profileSource(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        profile: {
+          select: {
+            headline: true,
+            bio: true,
+            skills: { select: { name: true } },
+            experiences: { select: { title: true, company: true, description: true } },
+            educations: { select: { school: true, degree: true, fieldOfStudy: true } },
+          },
+        },
+      },
+    });
+    return [
+      user?.profile?.headline,
+      user?.profile?.bio,
+      ...(user?.profile?.skills.map((skill) => skill.name) ?? []),
+      ...(user?.profile?.experiences.map((item) => `${item.title} ${item.company} ${item.description ?? ''}`) ?? []),
+      ...(user?.profile?.educations.map((item) => `${item.school} ${item.degree ?? ''} ${item.fieldOfStudy ?? ''}`) ?? []),
+    ]
+      .filter(Boolean)
+      .join('\n');
   }
 
   private async candidateSource(userId: string) {

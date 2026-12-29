@@ -17,6 +17,7 @@ import { LoginDto } from './dto/login.dto';
 import { MailService } from './mail.service';
 import { hashPassword, isPasswordCredential, verifyPassword } from './password';
 import { browserOrigins, primaryFrontendUrl } from '../common/origins';
+import { forgetSession } from './session-cache';
 
 const PUBLIC_USER_FIELDS = {
   id: true,
@@ -291,6 +292,7 @@ export class AuthService {
         where: { userId: record.userId, type: EmailTokenType.RESET_PASSWORD },
       }),
     ]);
+    forgetSession(record.userId);
     return { success: true };
   }
 
@@ -354,6 +356,7 @@ export class AuthService {
         tokenVersion: { increment: 1 },
       },
     });
+    forgetSession(userId);
     return { success: true };
   }
 
@@ -466,6 +469,7 @@ export class AuthService {
       where: { id: userId },
       data: { tokenVersion: { increment: 1 } },
     });
+    forgetSession(userId);
   }
 
   async signToken(payload: { id: string; email: string; username: string }) {

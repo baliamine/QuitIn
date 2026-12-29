@@ -122,10 +122,10 @@ export function AssistantClient() {
     void (async () => {
       try {
         const list = await loadConversations();
+        setLoading(false);
         if (list[0]) await openConversation(list[0].id);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Could not load your conversations.');
-      } finally {
         setLoading(false);
       }
     })();

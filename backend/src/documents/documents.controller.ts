@@ -1,4 +1,4 @@
-import { Controller, Get, Param, Post, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Controller, Delete, Get, Param, Post, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { DocumentKind } from '@prisma/client';
 import { randomUUID } from 'crypto';
@@ -34,12 +34,27 @@ export class DocumentsController {
     return this.documents.latestCv(userId);
   }
 
+  @Get('cv')
+  listCvs(@CurrentUser('id') userId: string) {
+    return this.documents.listCvs(userId);
+  }
+
+  @Post('cv/:id/select')
+  selectCv(@CurrentUser('id') userId: string, @Param('id') id: string) {
+    return this.documents.selectCv(userId, id);
+  }
+
   @Post('cv')
   @UseInterceptors(
     FileInterceptor('file', { storage: storage(), limits: { fileSize: DOCUMENT_MAX_BYTES } }),
   )
   uploadCv(@CurrentUser('id') userId: string, @UploadedFile() file: StoredUpload) {
     return this.documents.save(userId, DocumentKind.CV, file);
+  }
+
+  @Delete('cv')
+  deleteLatestCv(@CurrentUser('id') userId: string) {
+    return this.documents.deleteLatestCv(userId);
   }
 
   @Post('attachment')
@@ -66,6 +81,11 @@ export class DocumentsController {
   @Get(':id/signed-url')
   signedUrl(@CurrentUser('id') userId: string, @Param('id') id: string) {
     return this.documents.signedUrl(userId, id);
+  }
+
+  @Delete(':id')
+  deleteDocument(@CurrentUser('id') userId: string, @Param('id') id: string) {
+    return this.documents.deleteOwned(userId, id);
   }
 
   @Get(':id/file')

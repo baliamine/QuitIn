@@ -13,7 +13,7 @@ export async function extractDocumentText(buffer: Buffer, mimeType: string): Pro
     const legacy = extractPdf(buffer);
     text = textQuality(modern) >= textQuality(legacy) ? modern : legacy;
   }
-  return normalizeText(repairPdfCaps(separateGluedWords(text))).slice(0, MAX_TEXT);
+  return normalizeText(repairLetterSpacing(repairPdfCaps(separateGluedWords(text)))).slice(0, MAX_TEXT);
 }
 
 /** Letter ratio, so a compressed PDF dump loses to real résumé text. */
@@ -65,6 +65,26 @@ async function readPdfDocument(buffer: Buffer): Promise<string> {
   } catch {
     return '';
   }
+}
+
+/**
+ * Designed PDFs often draw headings and dates as spaced letters:
+ * "F r e n c h", "P r e s e n t", "2 0 2 2".
+ */
+export function repairLetterSpacing(text: string): string {
+  return text
+    .split('\n')
+    .map((line) => {
+      let next = line.replace(/\b(\d)\s+s\s+t\b/gi, '$1st');
+      next = next.replace(/\b(\d)\s+(\d(?:st|nd|rd|th))\b/gi, '$1$2');
+      next = next.replace(/\b(?:\d\s+){1,3}\d\b/g, (chunk) => chunk.replace(/\s+/g, ''));
+      next = next.replace(
+        /(^|[^A-Za-zÀ-ÿ])((?:[A-Za-zÀ-ÿ]\s+){2,}[A-Za-zÀ-ÿ])(?=$|[^A-Za-zÀ-ÿ])/g,
+        (_all, prefix: string, body: string) => `${prefix}${body.replace(/\s+/g, '')}`,
+      );
+      return next;
+    })
+    .join('\n');
 }
 
 /** Keeps paragraph breaks so section headings stay visible to the parser. */

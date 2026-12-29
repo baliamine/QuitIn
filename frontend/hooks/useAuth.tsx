@@ -36,6 +36,25 @@ interface AuthContextValue {
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
+const AUTH_SNAP = 'quitin-auth-user';
+
+function readAuthSnap(): User | null {
+  try {
+    const raw = sessionStorage.getItem(AUTH_SNAP);
+    return raw ? (JSON.parse(raw) as User) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeAuthSnap(user: User | null) {
+  try {
+    if (user) sessionStorage.setItem(AUTH_SNAP, JSON.stringify(user));
+    else sessionStorage.removeItem(AUTH_SNAP);
+  } catch {
+    // The next /auth/me call still restores the session.
+  }
+}
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
@@ -47,14 +66,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const { user: current } = await authService.me();
       setUser(current);
+      writeAuthSnap(current);
     } catch {
       setUser(null);
+      writeAuthSnap(null);
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
+    const snap = readAuthSnap();
+    if (snap) {
+      setUser(snap);
+      setLoading(false);
+    }
     void refresh();
   }, [refresh]);
 
@@ -62,6 +88,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUnauthorizedHandler(() => {
       disconnectSocket();
       setUser(null);
+      writeAuthSnap(null);
       const redirect = safeRedirectPath(`${pathname}${typeof window !== 'undefined' ? window.location.search : ''}`);
       router.replace(`/login?redirect=${encodeURIComponent(redirect)}`);
     });
@@ -83,6 +110,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     async (input) => {
       const { user: loggedIn } = await authService.login(input);
       setUser(loggedIn);
+      writeAuthSnap(loggedIn);
     },
     [],
   );
@@ -91,6 +119,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     async (input) => {
       const { user: created } = await authService.register(input);
       setUser(created);
+      writeAuthSnap(created);
     },
     [],
   );
@@ -99,12 +128,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await authService.logout();
     disconnectSocket();
     setUser(null);
+    writeAuthSnap(null);
     router.push('/login');
   }, [router]);
 
+  const setUserAndSnap = useCallback<Dispatch<SetStateAction<User | null>>>((value) => {
+    setUser((current) => {
+      const next = typeof value === 'function' ? value(current) : value;
+      writeAuthSnap(next);
+      return next;
+    });
+  }, []);
+
   const value = useMemo(
-    () => ({ user, loading, refresh, login, register, logout, setUser }),
-    [user, loading, refresh, login, register, logout, setUser],
+    () => ({ user, loading, refresh, login, register, logout, setUser: setUserAndSnap }),
+    [user, loading, refresh, login, register, logout, setUserAndSnap],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
