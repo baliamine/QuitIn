@@ -7,9 +7,11 @@ import { Skeleton } from '@/components/ui/Feedback';
 import { getSocket } from '@/lib/socket';
 import { APPLICATION_LABELS, STATUS_CHIP } from '@/lib/applicationStatus';
 import { applicationsService, type HomeDashboard } from '@/lib/services';
+import { useLocale } from '@/components/i18n/LocaleProvider';
 import type { ApplicationStatus } from '@/types';
 
 export function DashboardStrip({ initial }: { initial?: HomeDashboard | null }) {
+  const { t } = useLocale();
   const [data, setData] = useState<HomeDashboard | null>(initial ?? null);
   const [loading, setLoading] = useState(!initial);
   const [error, setError] = useState<string | null>(null);
@@ -86,9 +88,11 @@ export function DashboardStrip({ initial }: { initial?: HomeDashboard | null }) 
     <section className="rounded-2xl border border-border bg-surface p-4 shadow-[var(--shadow)] sm:p-5">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-lg font-semibold text-foreground">{data.firstName}</h1>
+          <h1 className="text-lg font-semibold text-foreground">
+            {data.firstName ? t.dash.welcomeNamed(data.firstName) : t.dash.welcome}
+          </h1>
           {data.empty && (
-            <p className="mt-1 text-sm text-muted">No applications yet. Browse open roles when you are ready.</p>
+            <p className="mt-1 text-sm text-muted">{t.dash.empty}</p>
           )}
         </div>
         <Link href={data.primaryAction.href} className={buttonClasses('primary', 'sm', 'shrink-0 whitespace-nowrap')}>

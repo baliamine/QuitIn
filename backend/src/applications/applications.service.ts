@@ -117,6 +117,7 @@ export class ApplicationsService {
         role: true,
         profile: {
           select: {
+            fullName: true,
             headline: true,
             company: true,
             bio: true,
@@ -1049,13 +1050,20 @@ function weekRange(now = new Date()) {
 function displayFirstName(user: {
   username: string;
   role: UserRole;
-  profile: { headline: string | null; company: string | null } | null;
+  profile: { fullName: string | null; headline: string | null; company: string | null } | null;
 }) {
   const company = user.profile?.company?.trim();
   if (user.role === UserRole.COMPANY && company) return company.split(/\s+/)[0];
-  const headline = user.profile?.headline?.trim();
-  if (headline) return headline.split(/\s+/)[0];
-  return user.username;
+  return firstNameFrom(user.profile?.fullName?.trim(), user.username);
+}
+
+function firstNameFrom(value: string | undefined, username: string) {
+  if (!value) return '';
+  const handle = username.toLowerCase();
+  const packed = value.toLowerCase().replace(/\s+/g, '');
+  const singleWord = !/\s/.test(value);
+  if (packed === handle || (singleWord && handle.startsWith(packed))) return '';
+  return value.split(/\s+/)[0];
 }
 
 function notificationType(status: ApplicationStatus): NotificationType {

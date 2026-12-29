@@ -133,10 +133,13 @@ export const en = {
     unread: 'Unread messages',
     profile: 'Profile',
     upcoming: 'Upcoming interviews',
+    welcome: 'Welcome back',
+    welcomeNamed: (name: string) => `Welcome, ${name}`,
     empty: 'No applications yet. Browse open roles when you are ready.',
   },
   settings: {
     title: 'Settings',
+    backToProfile: 'Back to profile',
     profile: 'Profile',
     privacy: 'Privacy',
     security: 'Security',

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Avatar } from '@/components/ui/Avatar';
 import { Button } from '@/components/ui/Button';
@@ -491,10 +492,18 @@ export function SettingsClient() {
       <div className="relative overflow-hidden rounded-2xl border border-border bg-surface p-5 sm:p-6">
         <div className="pointer-events-none absolute -right-16 -top-20 h-52 w-52 rounded-full bg-accent/20 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-24 left-1/3 h-40 w-40 rounded-full bg-fuchsia-500/10 blur-3xl" />
-        <div className="relative">
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-accent">{t.nav.account}</p>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-foreground">{t.settings.title}</h1>
-          <p className="mt-1 text-sm text-muted">{t.settings.lead}</p>
+        <div className="relative flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-accent">{t.nav.account}</p>
+            <h1 className="mt-1 text-2xl font-bold tracking-tight text-foreground">{t.settings.title}</h1>
+            <p className="mt-1 text-sm text-muted">{t.settings.lead}</p>
+          </div>
+          <Link
+            href={`/profile/${user.username}`}
+            className="inline-flex h-9 shrink-0 items-center justify-center rounded-lg border border-border bg-elevated px-3 text-sm font-medium text-foreground hover:bg-elevated-hover"
+          >
+            {t.settings.backToProfile}
+          </Link>
         </div>
       </div>
 
