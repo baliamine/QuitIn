@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createHmac, timingSafeEqual } from 'crypto';
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 
 interface CalendarEventInput {
@@ -49,7 +49,7 @@ export class CalendarService {
     };
   }
 
-  startUrl(userId: string) {
+  startUrl(userId: string, nonce: string) {
     if (!this.configured()) {
       throw new BadRequestException(
         'Google Calendar is not configured. Set GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and GOOGLE_REDIRECT_URI.',
@@ -65,12 +65,12 @@ export class CalendarService {
       'scope',
       'https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/userinfo.email',
     );
-    url.searchParams.set('state', this.signState(userId));
+    url.searchParams.set('state', this.signState(userId, nonce));
     return url.toString();
   }
 
-  async connect(state: string, code: string) {
-    const userId = this.readState(state);
+  async connect(state: string, code: string, nonce: string) {
+    const userId = this.readState(state, nonce);
     const body = new URLSearchParams({
       code,
       client_id: this.clientId(),
@@ -94,8 +94,8 @@ export class CalendarService {
     }
     await this.prisma.calendarConnection.upsert({
       where: { userId },
-      create: { userId, refreshToken: token.refresh_token, email },
-      update: { refreshToken: token.refresh_token, email },
+      create: { userId, refreshToken: this.encryptToken(token.refresh_token), email },
+      update: { refreshToken: this.encryptToken(token.refresh_token), email },
     });
     return userId;
   }
@@ -122,7 +122,7 @@ export class CalendarService {
     }
 
     try {
-      const access = await this.accessToken(connection.refreshToken);
+      const access = await this.accessToken(this.decryptToken(connection.refreshToken));
       const event = {
         summary: input.summary,
         description: [input.description, input.meetingUrl ? `Meeting link: ${input.meetingUrl}` : '']
@@ -174,7 +174,7 @@ export class CalendarService {
     const connection = await this.prisma.calendarConnection.findUnique({ where: { userId } });
     if (!connection) return;
     try {
-      const access = await this.accessToken(connection.refreshToken);
+      const access = await this.accessToken(this.decryptToken(connection.refreshToken));
       await fetch(
         `https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(eventId)}`,
         { method: 'DELETE', headers: { Authorization: `Bearer ${access}` } },
@@ -215,15 +215,15 @@ export class CalendarService {
     return payload;
   }
 
-  private signState(userId: string) {
+  private signState(userId: string, nonce: string) {
     const payload = Buffer.from(
-      JSON.stringify({ userId, exp: Date.now() + 10 * 60 * 1000 }),
+      JSON.stringify({ userId, nonce, exp: Date.now() + 10 * 60 * 1000 }),
     ).toString('base64url');
     const sig = createHmac('sha256', this.secret()).update(payload).digest('base64url');
     return `${payload}.${sig}`;
   }
 
-  private readState(state: string) {
+  private readState(state: string, nonce: string) {
     const [payload, sig] = state.split('.');
     if (!payload || !sig) throw new BadRequestException('Invalid calendar state');
     const expected = createHmac('sha256', this.secret()).update(payload).digest('base64url');
@@ -232,8 +232,12 @@ export class CalendarService {
     if (left.length !== right.length || !timingSafeEqual(left, right)) {
       throw new BadRequestException('Invalid calendar state');
     }
-    const data = JSON.parse(Buffer.from(payload, 'base64url').toString()) as { userId?: string; exp?: number };
-    if (!data.userId || !data.exp || data.exp < Date.now()) {
+    const data = JSON.parse(Buffer.from(payload, 'base64url').toString()) as {
+      userId?: string;
+      nonce?: string;
+      exp?: number;
+    };
+    if (!data.userId || !data.nonce || data.nonce !== nonce || !data.exp || data.exp < Date.now()) {
       throw new BadRequestException('Calendar connection expired. Start again from Settings.');
     }
     return data.userId;
@@ -253,12 +257,41 @@ export class CalendarService {
     if (this.config.get<string>('NODE_ENV') === 'production') {
       throw new BadRequestException('Set GOOGLE_REDIRECT_URI to the public calendar callback URL');
     }
-    return 'http://localhost:4000/api/calendar/google/callback';
+    const frontend = (this.config.get<string>('FRONTEND_URL', 'http://localhost:3000').split(',')[0] || '')
+      .trim()
+      .replace(/\/$/, '');
+    return `${frontend || 'http://localhost:3000'}/api/calendar/google/callback`;
   }
 
   private secret() {
     const value = this.config.get<string>('JWT_SECRET', '').trim();
     if (!value) throw new BadRequestException('JWT_SECRET is required to connect Google Calendar');
     return value;
+  }
+
+  private tokenKey() {
+    return createHash('sha256').update(this.secret()).digest();
+  }
+
+  private encryptToken(plain: string) {
+    const iv = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', this.tokenKey(), iv);
+    const encrypted = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
+    const tag = cipher.getAuthTag();
+    return `enc:v1:${iv.toString('base64url')}:${tag.toString('base64url')}:${encrypted.toString('base64url')}`;
+  }
+
+  private decryptToken(stored: string) {
+    if (!stored.startsWith('enc:v1:')) return stored;
+    const [, , ivPart, tagPart, dataPart] = stored.split(':');
+    if (!ivPart || !tagPart || !dataPart) {
+      throw new BadRequestException('Stored calendar credentials are invalid. Reconnect Google Calendar.');
+    }
+    const decipher = createDecipheriv('aes-256-gcm', this.tokenKey(), Buffer.from(ivPart, 'base64url'));
+    decipher.setAuthTag(Buffer.from(tagPart, 'base64url'));
+    return Buffer.concat([
+      decipher.update(Buffer.from(dataPart, 'base64url')),
+      decipher.final(),
+    ]).toString('utf8');
   }
 }

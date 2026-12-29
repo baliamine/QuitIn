@@ -1,12 +1,13 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { Avatar } from '@/components/ui/Avatar';
 import { useLocale } from '@/components/i18n/LocaleProvider';
 import { useAuth } from '@/hooks/useAuth';
 import { notificationsService } from '@/lib/services';
+import { displayNameForUser } from '@/lib/profileDisplay';
 import { cn } from '@/lib/utils';
 import {
   IconBell,
@@ -118,6 +119,7 @@ export function AppSidebar({
   onClose: () => void;
 }) {
   const pathname = usePathname();
+  const router = useRouter();
   const { user } = useAuth();
   const { t } = useLocale();
   const sections = user?.role === 'COMPANY' ? COMPANY : CANDIDATE;
@@ -128,6 +130,12 @@ export function AppSidebar({
   useEffect(() => {
     onClose();
   }, [pathname, onClose]);
+
+  useEffect(() => {
+    hrefs.forEach((href) => router.prefetch(href));
+    // hrefs is rebuilt every render; role is the value that actually changes the list.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [router, user?.role]);
 
   useEffect(() => {
     let active = true;
@@ -226,11 +234,11 @@ export function AppSidebar({
               compact && 'justify-center',
             )}
           >
-            <Avatar src={user.profile?.avatarUrl} name={user.profile?.headline || user.username} size="sm" />
+            <Avatar src={user.profile?.avatarUrl} name={displayNameForUser(user)} size="sm" />
             {!compact && (
               <span className="min-w-0">
                 <span className="block truncate text-sm font-medium text-foreground">
-                  {user.profile?.headline || user.username}
+                  {displayNameForUser(user)}
                 </span>
                 <span className="block truncate text-xs">@{user.username}</span>
               </span>

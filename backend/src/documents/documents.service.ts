@@ -13,6 +13,7 @@ import { createReadStream, promises as fs } from 'fs';
 import { extname, join } from 'path';
 import { Readable } from 'stream';
 import { extractDocumentText } from '../common/document-text';
+import { hasFileSignature } from '../common/file-signatures';
 import { privateStorageDir } from '../common/paths';
 import { MediaStorage } from '../common/storage/media-storage.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -37,6 +38,14 @@ export class DocumentsService {
     private readonly jwt: JwtService,
     private readonly media: MediaStorage,
   ) {}
+
+  latestCv(userId: string) {
+    return this.prisma.document.findFirst({
+      where: { ownerId: userId, kind: DocumentKind.CV },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, kind: true, name: true, mimeType: true, size: true, createdAt: true },
+    });
+  }
 
   async save(userId: string, kind: DocumentKind, file: StoredUpload) {
     await fs.mkdir(privateStorageDir(), { recursive: true });
@@ -205,7 +214,7 @@ export class DocumentsService {
     }
     const extension = extname(file.originalname || '').toLowerCase();
     const mime = (file.mimetype || '').toLowerCase();
-    const header = await fs.readFile(file.path).then((buffer) => buffer.subarray(0, 8));
+    const header = await fs.readFile(file.path).then((buffer) => buffer.subarray(0, 16));
 
     if (kind === DocumentKind.CV) {
       const pdf = extension === '.pdf' && (mime === PDF_MIME || mime === 'application/octet-stream');
@@ -232,6 +241,9 @@ export class DocumentsService {
       mime !== 'application/octet-stream'
     ) {
       throw new BadRequestException('This image file is not valid');
+    }
+    if (!hasFileSignature(header, extension)) {
+      throw new BadRequestException('This file does not match its declared type');
     }
   }
 

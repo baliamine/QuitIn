@@ -26,8 +26,9 @@ const AUTHOR_SELECT = {
   select: {
     id: true,
     username: true,
+    role: true,
     lastActiveAt: true,
-    profile: { select: { avatarUrl: true, headline: true, visibility: true } },
+    profile: { select: { avatarUrl: true, fullName: true, headline: true, company: true, visibility: true } },
   },
 } satisfies Prisma.UserArgs;
 
@@ -105,6 +106,16 @@ export class PostsService {
       withFollow ? this.attachFollowState(posts, currentUserId) : Promise.resolve(posts),
       this.attachReactions(posts, currentUserId),
     ]);
+    await Promise.all(
+      posts.map(async (post) => {
+        if (!post.repostOf) return;
+        try {
+          await this.assertVisible(post.repostOf, currentUserId);
+        } catch {
+          post.repostOf = null;
+        }
+      }),
+    );
     return posts.map((post) => this.serialize(post));
   }
 
@@ -203,7 +214,10 @@ export class PostsService {
             { authorId: userId },
             { visibility: 'PUBLIC', author: { profile: { is: { visibility: 'PUBLIC' } } } },
             { visibility: 'PUBLIC', author: { profile: null } },
-            { author: { followers: { some: { followerId: userId } } } },
+            {
+              visibility: { not: 'PRIVATE' },
+              author: { followers: { some: { followerId: userId } } },
+            },
           ],
         },
       ],
@@ -229,6 +243,10 @@ export class PostsService {
         followerId_followingId: { followerId: userId, followingId: post.authorId },
       },
     });
+
+    if (post.visibility === 'PRIVATE') {
+      throw new NotFoundException('Post not found');
+    }
 
     const authorPrivate = post.author.profile?.visibility === 'PRIVATE';
     const followersOnly = post.visibility === 'FOLLOWERS';
@@ -259,6 +277,10 @@ export class PostsService {
     }
     if (post.authorId === userId) return;
 
+    if (post.visibility === 'PRIVATE') {
+      throw new NotFoundException('Post not found');
+    }
+
     const authorPrivate = profile?.visibility === 'PRIVATE';
     const followersOnly = post.visibility === 'FOLLOWERS';
     if ((authorPrivate || followersOnly) && !follows) {
@@ -272,6 +294,10 @@ export class PostsService {
 
     if (!content && !dto.imageUrl && attachments.length === 0) {
       throw new BadRequestException('Add some text or an attachment to publish a post');
+    }
+
+    if (dto.imageUrl && (!dto.imageUrl.startsWith('/uploads/') || dto.imageUrl.includes('..'))) {
+      throw new BadRequestException('Invalid image URL');
     }
 
     const post = await this.prisma.post.create({
@@ -371,11 +397,7 @@ export class PostsService {
   }
 
   async react(userId: string, postId: string, dto: ReactDto) {
-    const post = await this.prisma.post.findUnique({
-      where: { id: postId },
-      select: { id: true, authorId: true },
-    });
-    if (!post) throw new NotFoundException('Post not found');
+    const post = await this.assertCanView(postId, userId);
     await this.assertCanInteract(userId, post.authorId);
 
     const existing = await this.prisma.like.findUnique({
@@ -420,7 +442,8 @@ export class PostsService {
     return { reactions, reactionCount: total, myReaction };
   }
 
-  async reactors(postId: string) {
+  async reactors(userId: string, postId: string) {
+    await this.assertCanView(postId, userId);
     const rows = await this.prisma.like.findMany({
       where: { postId },
       orderBy: { createdAt: 'desc' },
@@ -471,8 +494,7 @@ export class PostsService {
   }
 
   async hide(userId: string, postId: string) {
-    const post = await this.prisma.post.findUnique({ where: { id: postId }, select: { id: true } });
-    if (!post) throw new NotFoundException('Post not found');
+    await this.assertCanView(postId, userId);
     await this.prisma.hiddenPost.upsert({
       where: { userId_postId: { userId, postId } },
       update: {},
@@ -487,8 +509,7 @@ export class PostsService {
   }
 
   async report(userId: string, postId: string, dto: ReportDto) {
-    const post = await this.prisma.post.findUnique({ where: { id: postId }, select: { id: true } });
-    if (!post) throw new NotFoundException('Post not found');
+    await this.assertCanView(postId, userId);
     await this.prisma.report.create({
       data: {
         reporterId: userId,
@@ -502,6 +523,7 @@ export class PostsService {
   }
 
   async share(userId: string, postId: string, dto: SharePostDto) {
+    await this.assertCanView(postId, userId);
     const post = await this.prisma.post.findUnique({
       where: { id: postId },
       select: { id: true, content: true, author: { select: { username: true } } },
@@ -541,11 +563,7 @@ export class PostsService {
   }
 
   async addComment(userId: string, postId: string, dto: CreateCommentDto) {
-    const post = await this.prisma.post.findUnique({
-      where: { id: postId },
-      select: { id: true, authorId: true },
-    });
-    if (!post) throw new NotFoundException('Post not found');
+    const post = await this.assertCanView(postId, userId);
     await this.assertCanInteract(userId, post.authorId);
 
     if (dto.parentId) {
@@ -603,6 +621,7 @@ export class PostsService {
   }
 
   async listComments(postId: string, currentUserId: string, take = 100, skip = 0) {
+    await this.assertCanView(postId, currentUserId);
     const comments = await this.prisma.comment.findMany({
       where: { postId },
       orderBy: { createdAt: 'asc' },
@@ -632,6 +651,7 @@ export class PostsService {
     if (!comment || comment.postId !== postId) {
       throw new NotFoundException('Comment not found');
     }
+    await this.assertCanView(postId, userId);
     await this.assertCanInteract(userId, comment.authorId);
 
     const existing = await this.prisma.commentLike.findUnique({

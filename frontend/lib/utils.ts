@@ -35,9 +35,20 @@ export function formatDate(dateInput?: string | null) {
   return date.toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
 }
 
+export function dateOnlyToIso(value?: string) {
+  if (!value) return undefined;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return `${value}T12:00:00.000Z`;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
+}
+
 export function formatMonthYear(dateInput?: string | null) {
   if (!dateInput) return '';
-  const date = new Date(dateInput);
+  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})/.exec(dateInput);
+  const date = dateOnly
+    ? new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3]))
+    : new Date(dateInput);
+  if (Number.isNaN(date.getTime())) return '';
   return date.toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
 }
 

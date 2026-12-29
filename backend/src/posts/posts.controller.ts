@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { PostsService } from './posts.service';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { pageParams } from '../common/pagination';
 import {
   CreateCommentDto,
   CreatePostDto,
@@ -31,12 +32,8 @@ export class PostsController {
     @Query('take') take?: string,
     @Query('skip') skip?: string,
   ) {
-    return this.posts.feed(
-      userId,
-      username,
-      take ? Number(take) : undefined,
-      skip ? Number(skip) : undefined,
-    );
+    const page = pageParams(take, skip);
+    return this.posts.feed(userId, username, page.take, page.skip);
   }
 
   @Get('search')
@@ -46,12 +43,8 @@ export class PostsController {
     @Query('take') take?: string,
     @Query('skip') skip?: string,
   ) {
-    return this.posts.searchPosts(
-      userId,
-      q,
-      take ? Number(take) : undefined,
-      skip ? Number(skip) : undefined,
-    );
+    const page = pageParams(take, skip);
+    return this.posts.searchPosts(userId, q, page.take, page.skip);
   }
 
   @Post()
@@ -90,8 +83,8 @@ export class PostsController {
   }
 
   @Get(':id/reactions')
-  reactors(@Param('id') id: string) {
-    return this.posts.reactors(id);
+  reactors(@CurrentUser('id') userId: string, @Param('id') id: string) {
+    return this.posts.reactors(userId, id);
   }
 
   @Post(':id/repost')
@@ -138,12 +131,8 @@ export class PostsController {
     @Query('take') take?: string,
     @Query('skip') skip?: string,
   ) {
-    return this.posts.listComments(
-      id,
-      userId,
-      take ? Number(take) : undefined,
-      skip ? Number(skip) : undefined,
-    );
+    const page = pageParams(take, skip, 100);
+    return this.posts.listComments(id, userId, Math.min(page.take, 200), page.skip);
   }
 
   @Post(':id/comments')

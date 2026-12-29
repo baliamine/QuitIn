@@ -11,6 +11,7 @@ import { useToast } from '@/components/ui/Toast';
 import { GlobalSearch } from '@/components/layout/GlobalSearch';
 import { conversationsService, notificationsService } from '@/lib/services';
 import { getSocket } from '@/lib/socket';
+import { displayNameForUser } from '@/lib/profileDisplay';
 import { cn } from '@/lib/utils';
 import {
   IconBell,
@@ -202,7 +203,7 @@ export function Navbar({ onMenu }: { onMenu?: () => void }) {
                 >
                   <Avatar
                     src={user.profile?.avatarUrl}
-                    name={user.profile?.headline || user.username}
+                    name={displayNameForUser(user)}
                     size="sm"
                   />
                 </button>
@@ -212,7 +213,8 @@ export function Navbar({ onMenu }: { onMenu?: () => void }) {
                     className="absolute right-0 z-50 mt-2 w-52 max-w-[calc(100vw-2rem)] animate-fade-in overflow-hidden rounded-xl border border-border bg-elevated py-1 shadow-xl"
                   >
                     <div className="border-b border-border px-4 py-2.5">
-                      <p className="truncate text-sm font-medium text-foreground">@{user.username}</p>
+                      <p className="truncate text-sm font-medium text-foreground">{displayNameForUser(user)}</p>
+                      <p className="truncate text-xs text-subtle">@{user.username}</p>
                     </div>
                     <button
                       role="menuitem"

@@ -22,10 +22,14 @@ export class AllExceptionsFilter implements ExceptionFilter {
     if (exception instanceof HttpException) {
       const status = exception.getStatus();
       const body = exception.getResponse();
-      const message =
+      const rawMessage =
         typeof body === 'string'
           ? body
           : (body as { message?: string | string[] }).message ?? exception.message;
+      const message =
+        status === HttpStatus.TOO_MANY_REQUESTS
+          ? 'Too many requests. Please wait a moment and try again.'
+          : rawMessage;
       response.status(status).json({
         statusCode: status,
         message,

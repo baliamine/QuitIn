@@ -57,12 +57,34 @@ export class InterviewsService {
       take: 100,
     });
     const now = Date.now();
+    const safe = interviews.map((item) => this.present(item));
     return {
-      upcoming: interviews.filter((item) => item.status === InterviewStatus.SCHEDULED && item.scheduledAt.getTime() >= now),
-      past: interviews.filter(
+      upcoming: safe.filter((item) => item.status === InterviewStatus.SCHEDULED && item.scheduledAt.getTime() >= now),
+      past: safe.filter(
         (item) => item.status === InterviewStatus.COMPLETED || (item.status === InterviewStatus.SCHEDULED && item.scheduledAt.getTime() < now),
       ),
-      cancelled: interviews.filter((item) => item.status === InterviewStatus.CANCELLED),
+      cancelled: safe.filter((item) => item.status === InterviewStatus.CANCELLED),
+    };
+  }
+
+  private present<T extends {
+    createdBy: { email?: string };
+    application: {
+      applicant: { email?: string };
+      job: { company: { email?: string } };
+    };
+  }>(interview: T) {
+    return {
+      ...interview,
+      createdBy: { ...interview.createdBy, email: undefined },
+      application: {
+        ...interview.application,
+        applicant: { ...interview.application.applicant, email: undefined },
+        job: {
+          ...interview.application.job,
+          company: { ...interview.application.job.company, email: undefined },
+        },
+      },
     };
   }
 
@@ -125,7 +147,7 @@ export class InterviewsService {
     } else {
       await this.applications.notifyCurrent(userId, application.id, note);
     }
-    return { interview: await this.byId(interview.id), calendar };
+    return { interview: this.present(await this.byId(interview.id)), calendar };
   }
 
   async respond(userId: string, interviewId: string, response: InterviewResponse) {
@@ -153,7 +175,7 @@ export class InterviewsService {
           ? `accepted the interview for ${interview.application.job.title}`
           : `declined the interview for ${interview.application.job.title}`,
     });
-    return updated;
+    return this.present(updated);
   }
 
   async cancel(userId: string, interviewId: string) {
@@ -161,7 +183,7 @@ export class InterviewsService {
     if (interview.application.job.companyId !== userId) {
       throw new ForbiddenException('Only the company can cancel this interview');
     }
-    if (interview.status === InterviewStatus.CANCELLED) return interview;
+    if (interview.status === InterviewStatus.CANCELLED) return this.present(interview);
     const updated = await this.prisma.interview.update({
       where: { id: interviewId },
       data: { status: InterviewStatus.CANCELLED },
@@ -174,7 +196,7 @@ export class InterviewsService {
       entityId: interview.application.id,
       message: `cancelled the interview for ${interview.application.job.title}`,
     });
-    return updated;
+    return this.present(updated);
   }
 
   async reschedule(userId: string, interviewId: string, dto: ScheduleInterviewDto) {
@@ -214,7 +236,7 @@ export class InterviewsService {
       entityId: interview.application.id,
       message: `rescheduled the interview for ${interview.application.job.title}`,
     });
-    return { interview: await this.byId(updated.id), calendar };
+    return { interview: this.present(await this.byId(updated.id)), calendar };
   }
 
   async retryCalendar(userId: string, interviewId: string) {
@@ -224,7 +246,7 @@ export class InterviewsService {
       throw new BadRequestException('This interview is no longer scheduled');
     }
     const calendar = await this.pushCalendar(userId, interviewId);
-    return { interview: await this.byId(interviewId), calendar };
+    return { interview: this.present(await this.byId(interviewId)), calendar };
   }
 
   async ics(userId: string, interviewId: string) {

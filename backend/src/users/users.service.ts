@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { Prisma, UserRole } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { verifyPassword } from '../auth/password';
+import { isPasswordCredential, verifyPassword } from '../auth/password';
 import { NotificationsService } from '../notifications/notifications.service';
 import { UpdateProfileDto, ExperienceDto, EducationDto } from './dto/profile.dto';
 import { searchTokens } from '../common/search-text';
@@ -53,6 +53,7 @@ const USER_CARD_SELECT = {
   profile: {
     select: {
       avatarUrl: true,
+      fullName: true,
       headline: true,
       bio: true,
       location: true,
@@ -103,10 +104,27 @@ export class UsersService {
 
   async updateProfile(userId: string, dto: UpdateProfileDto) {
     const profile = await this.getProfileOrThrow(userId);
-    const { skills, username, avatarUrl, ...rest } = dto;
+    const { skills, username, avatarUrl, fullName, ...rest } = dto;
     if (avatarUrl !== undefined && avatarUrl !== null && avatarUrl.trim() === '') {
       throw new BadRequestException('Invalid profile picture URL');
     }
+    if (
+      avatarUrl &&
+      (!avatarUrl.startsWith('/uploads/avatars/') || avatarUrl.includes('..'))
+    ) {
+      throw new BadRequestException('Invalid profile picture URL');
+    }
+    if (rest.website) {
+      try {
+        const parsed = new URL(rest.website);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+          throw new Error('invalid');
+        }
+      } catch {
+        throw new BadRequestException('Website must be an http or https URL');
+      }
+    }
+    const nextFullName = fullName === undefined ? undefined : fullName.trim() || null;
 
     return this.prisma.$transaction(async (tx) => {
       const normalizedUsername = username === undefined ? undefined : this.normalizeUsername(username);
@@ -127,6 +145,7 @@ export class UsersService {
         where: { id: profile.id },
         data: {
           ...rest,
+          ...(nextFullName !== undefined ? { fullName: nextFullName } : {}),
           ...(avatarUrl !== undefined ? { avatarUrl } : {}),
         },
       });
@@ -306,9 +325,29 @@ export class UsersService {
     ]);
 
     const isSelf = user.id === currentUserId;
+    const canViewDetails = isSelf || Boolean(isFollowing) || user.profile?.visibility !== 'PRIVATE';
+    const profile = user.profile
+      ? {
+          ...user.profile,
+          contactEmail: isSelf || Boolean(isFollowing) ? user.profile.contactEmail : null,
+          ...(canViewDetails
+            ? {}
+            : {
+                bio: null,
+                website: null,
+                contactEmail: null,
+                culture: null,
+                benefits: null,
+                skills: [],
+                experiences: [],
+                educations: [],
+              }),
+        }
+      : null;
 
     return {
       ...user,
+      profile,
       isFollowing: Boolean(isFollowing),
       isRequested: Boolean(request),
       incomingFollowRequestId: incomingRequest?.id ?? null,
@@ -348,6 +387,7 @@ export class UsersService {
             ...searchTokens(query).map((token) => ({
               OR: [
                 { username: { contains: token, mode: 'insensitive' as const } },
+                { profile: { is: { fullName: { contains: token, mode: 'insensitive' as const } } } },
                 { profile: { is: { headline: { contains: token, mode: 'insensitive' as const } } } },
                 { profile: { is: { bio: { contains: token, mode: 'insensitive' as const } } } },
                 { profile: { is: { company: { contains: token, mode: 'insensitive' as const } } } },
@@ -385,6 +425,10 @@ export class UsersService {
     return {
       users: users.map((u) => ({
         ...u,
+        profile:
+          u.profile?.visibility === 'PRIVATE' && !followingSet.has(u.id)
+            ? { ...u.profile, bio: null }
+            : u.profile,
         isFollowing: followingSet.has(u.id),
         isRequested: requestedSet.has(u.id),
       })),
@@ -417,7 +461,12 @@ export class UsersService {
       : [];
     const requestedSet = new Set(requests.map((r) => r.targetId));
     return {
-      users: users.map((u) => ({ ...u, isFollowing: false, isRequested: requestedSet.has(u.id) })),
+      users: users.map((u) => ({
+        ...u,
+        profile: u.profile?.visibility === 'PRIVATE' ? { ...u.profile, bio: null } : u.profile,
+        isFollowing: false,
+        isRequested: requestedSet.has(u.id),
+      })),
     };
   }
 
@@ -669,14 +718,18 @@ export class UsersService {
     return { success: true };
   }
 
-  async deleteAccount(userId: string, password: string) {
+  async deleteAccount(userId: string, password?: string, confirmUsername?: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { passwordHash: true },
+      select: { passwordHash: true, username: true },
     });
     if (!user) throw new NotFoundException('User not found');
-    const valid = await verifyPassword(password, user.passwordHash);
-    if (!valid) throw new UnauthorizedException('Incorrect password');
+    if (isPasswordCredential(user.passwordHash)) {
+      const valid = password ? await verifyPassword(password, user.passwordHash) : false;
+      if (!valid) throw new UnauthorizedException('Incorrect password');
+    } else if ((confirmUsername ?? '').trim().toLowerCase() !== user.username) {
+      throw new UnauthorizedException('Type your username to confirm deletion');
+    }
 
     const [posts, jobs, messages] = await Promise.all([
       this.prisma.post.findMany({ where: { authorId: userId }, select: { id: true } }),

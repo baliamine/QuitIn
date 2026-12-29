@@ -202,6 +202,13 @@ export class JobsService {
     if (await this.isBlocked(userId, job.company.id)) {
       throw new ForbiddenException('You cannot view this job offer');
     }
+    if (job.status !== 'OPEN' && job.company.id !== userId) {
+      const applied = await this.prisma.jobApplication.findFirst({
+        where: { jobId, applicantId: userId },
+        select: { id: true },
+      });
+      if (!applied) throw new NotFoundException('Job not found');
+    }
     return job;
   }
 

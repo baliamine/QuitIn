@@ -97,12 +97,12 @@ test.describe('Dark / light theme (full stack)', () => {
     await page.getByRole('button', { name: 'Appearance', exact: true }).click();
 
     // Switch to light from Settings.
-    await page.getByRole('button', { name: 'light', exact: true }).click();
+    await page.getByRole('button', { name: /^Light/ }).click();
     await expect(page.locator('html')).toHaveClass(/light/);
     expect(await page.evaluate(() => localStorage.getItem('quitin-theme'))).toBe('light');
 
     // And back to dark so the next test starts from the default.
-    await page.getByRole('button', { name: 'dark', exact: true }).click();
+    await page.getByRole('button', { name: /^Dark/ }).click();
     await expect(page.locator('html')).not.toHaveClass(/light/);
   });
 });

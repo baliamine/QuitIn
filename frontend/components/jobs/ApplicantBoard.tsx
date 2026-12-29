@@ -76,11 +76,15 @@ export function ApplicantBoard({ jobId }: { jobId: string }) {
 
   async function bulk(status: ApplicationStatus) {
     if (!selected.length) return;
-    const result = await applicationsService.bulk(selected, status);
-    const failed = result.results.filter((item) => !item.ok).length;
-    toast.success(failed ? `Updated ${result.results.length - failed}, ${failed} skipped` : 'Applications updated');
-    setSelected([]);
-    await load();
+    try {
+      const result = await applicationsService.bulk(selected, status);
+      const failed = result.results.filter((item) => !item.ok).length;
+      toast.success(failed ? `Updated ${result.results.length - failed}, ${failed} skipped` : 'Applications updated');
+      setSelected([]);
+      await load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not update those applications');
+    }
   }
 
   if (loading) {

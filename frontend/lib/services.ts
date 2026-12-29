@@ -61,7 +61,7 @@ export const authService = {
     api.post<{ success: boolean; sent: boolean; autoVerified?: boolean }>(
       '/auth/resend-verification',
     ),
-  changePassword: (currentPassword: string, newPassword: string, confirmPassword: string) =>
+  changePassword: (newPassword: string, confirmPassword: string, currentPassword?: string) =>
     api.post<{ success: boolean }>('/auth/change-password', {
       currentPassword,
       newPassword,
@@ -126,8 +126,8 @@ export const usersService = {
       reason,
       details,
     }),
-  deleteAccount: (password: string) =>
-    api.delete<{ success: boolean }>('/users/me', { password }),
+  deleteAccount: (input: { password?: string; confirmUsername?: string }) =>
+    api.delete<{ success: boolean }>('/users/me', input),
 };
 
 export const postsService = {
@@ -367,6 +367,10 @@ export const applicationsService = {
 };
 
 export const documentsService = {
+  latestCv: () =>
+    api.get<{ id: string; name: string; mimeType: string; size: number; createdAt: string } | null>(
+      '/documents/cv/latest',
+    ),
   cv: (file: File) => {
     const form = new FormData();
     form.append('file', file);

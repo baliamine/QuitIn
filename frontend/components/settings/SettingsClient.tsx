@@ -1,11 +1,12 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Avatar } from '@/components/ui/Avatar';
 import { Button } from '@/components/ui/Button';
 import { Input, PasswordInput, Textarea } from '@/components/ui/Input';
 import { Card, CardHeader } from '@/components/ui/Card';
+import { Skeleton } from '@/components/ui/Feedback';
 import { Modal } from '@/components/ui/Modal';
 import { useToast } from '@/components/ui/Toast';
 import { usersService, uploadService, authService, calendarService } from '@/lib/services';
@@ -14,7 +15,8 @@ import { dispatchProfileUpdated } from '@/lib/profileEvents';
 import { applyTheme, getTheme, THEME_CHANGE_EVENT, type Theme } from '@/lib/theme';
 import { useAuth } from '@/hooks/useAuth';
 import { useLocale } from '@/components/i18n/LocaleProvider';
-import { cn, formatMonthYear } from '@/lib/utils';
+import { displayNameForUser } from '@/lib/profileDisplay';
+import { cn, dateOnlyToIso, formatMonthYear } from '@/lib/utils';
 import type { Education, Experience, User } from '@/types';
 
 type SettingsTab = 'profile' | 'privacy' | 'security' | 'appearance' | 'danger';
@@ -67,6 +69,7 @@ function CalendarConnect() {
 export function SettingsClient() {
   const { user, refresh, logout } = useAuth();
   const { t } = useLocale();
+  const router = useRouter();
   const searchParams = useSearchParams();
   const toast = useToast();
   const [tab, setTab] = useState<SettingsTab>('profile');
@@ -81,16 +84,16 @@ export function SettingsClient() {
 
   const [profile, setProfile] = useState<User | null>(null);
   const [saving, setSaving] = useState(false);
+  const [profileReady, setProfileReady] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
   const [avatarError, setAvatarError] = useState<string | null>(null);
-  const [coverPreview, setCoverPreview] = useState<string | null>(null);
-  const [coverError, setCoverError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [theme, setThemeState] = useState<Theme>('dark');
 
   const [form, setForm] = useState({
     username: '',
+    fullName: '',
     headline: '',
     bio: '',
     location: '',
@@ -126,7 +129,10 @@ export function SettingsClient() {
     confirmPassword: '',
   });
   const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [passwordFieldErrors, setPasswordFieldErrors] = useState<Record<string, string>>({});
   const [emailForm, setEmailForm] = useState({ email: '', currentPassword: '' });
+  const [emailError, setEmailError] = useState<string | null>(null);
+  const [deleteConfirm, setDeleteConfirm] = useState('');
   const [emailBusy, setEmailBusy] = useState(false);
   const [resendingVerification, setResendingVerification] = useState(false);
 
@@ -141,6 +147,9 @@ export function SettingsClient() {
     setProfile(full);
     setForm({
       username: full.username ?? '',
+      fullName:
+        full.profile?.fullName ||
+        (full.role === 'COMPANY' ? '' : full.profile?.headline ?? ''),
       headline: full.profile?.headline ?? '',
       bio: full.profile?.bio ?? '',
       location: full.profile?.location ?? '',
@@ -165,6 +174,7 @@ export function SettingsClient() {
     void (async () => {
       try {
         hydrate(await usersService.getProfile(user.username));
+        setProfileReady(true);
       } catch {
         toast.error('Could not load your profile.');
       }
@@ -198,6 +208,11 @@ export function SettingsClient() {
     if (!USERNAME_PATTERN.test(nextUsername)) {
       nextErrors.username = 'Use 3–30 letters, numbers, dots, dashes or underscores. Spaces are not allowed in the handle.';
     }
+    if (!isCompany && form.fullName.trim().length < 2) {
+      nextErrors.fullName = 'Enter the name people should see on your profile';
+    } else if (!isCompany && form.fullName.trim().length > 120) {
+      nextErrors.fullName = 'Full name must be 120 characters or fewer';
+    }
     if (isCompany && form.company.trim().length > 120) {
       nextErrors.company = 'Company name must be 120 characters or fewer';
     }
@@ -227,6 +242,7 @@ export function SettingsClient() {
         payload.benefits = form.benefits.trim();
         payload.contactEmail = form.contactEmail.trim();
       } else {
+        payload.fullName = form.fullName.trim();
         payload.skills = form.skills
           .split(',')
           .map((s) => s.trim())
@@ -290,27 +306,45 @@ export function SettingsClient() {
     }
   }
 
+  const hasPassword = user?.hasPassword !== false;
+
+  function selectTab(value: SettingsTab) {
+    setTab(value);
+    router.replace(value === 'profile' ? '/settings' : `/settings?tab=${value}`);
+  }
+
   async function changePassword() {
+    const nextErrors: Record<string, string> = {};
+    if (hasPassword && !passwordForm.currentPassword) {
+      nextErrors.currentPassword = 'Enter your current password';
+    }
     if (passwordForm.newPassword.length < 8) {
-      setPasswordError('Use at least 8 characters for the new password');
-      return;
+      nextErrors.newPassword = 'Use at least 8 characters';
     }
     if (passwordForm.newPassword !== passwordForm.confirmPassword) {
-      setPasswordError('New passwords do not match');
+      nextErrors.confirmPassword = 'New passwords do not match';
+    }
+    setPasswordFieldErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) {
+      setPasswordError(null);
       return;
     }
     setPasswordError(null);
     setChangingPassword(true);
     try {
       await authService.changePassword(
-        passwordForm.currentPassword,
         passwordForm.newPassword,
         passwordForm.confirmPassword,
+        hasPassword ? passwordForm.currentPassword : undefined,
       );
       setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
-      toast.success('Password changed');
+      setPasswordFieldErrors({});
+      await refresh();
+      toast.success(hasPassword ? 'Password changed' : 'Password saved');
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not change password');
+      const message = err instanceof Error ? err.message : 'Could not change password';
+      setPasswordError(message);
+      toast.error(message);
     } finally {
       setChangingPassword(false);
     }
@@ -319,9 +353,14 @@ export function SettingsClient() {
   async function changeEmail() {
     const nextEmail = emailForm.email.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail)) {
-      toast.error('Enter a valid email address');
+      setEmailError('Enter a valid email address');
       return;
     }
+    if (hasPassword && !emailForm.currentPassword) {
+      setEmailError('Enter your current password to change your email');
+      return;
+    }
+    setEmailError(null);
     setEmailBusy(true);
     try {
       const result = await authService.changeEmail(nextEmail, emailForm.currentPassword || undefined);
@@ -336,7 +375,9 @@ export function SettingsClient() {
         );
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not change your email.');
+      const message = err instanceof Error ? err.message : 'Could not change your email.';
+      setEmailError(message);
+      toast.error(message);
     } finally {
       setEmailBusy(false);
     }
@@ -359,9 +400,12 @@ export function SettingsClient() {
     if (!user) return;
     setDeleteBusy(true);
     try {
-      await usersService.deleteAccount(deletePassword);
+      await usersService.deleteAccount(
+        hasPassword ? { password: deletePassword } : { confirmUsername: deleteConfirm },
+      );
       setDeleteOpen(false);
       setDeletePassword('');
+      setDeleteConfirm('');
       toast.success('Your account was deleted');
       await logout();
       window.location.href = '/login';
@@ -431,51 +475,16 @@ export function SettingsClient() {
     }
   }
 
-  async function onCoverChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    setCoverError(null);
-    const validationError = await validateProfileImage(file);
-    if (validationError) {
-      setCoverError(validationError);
-      return;
-    }
-    const previewUrl = URL.createObjectURL(file);
-    setCoverPreview(previewUrl);
-    setUploading(true);
-    try {
-      const { url } = await uploadService.avatar(file);
-      await usersService.updateProfile({ coverUrl: url });
-      await reloadProfile();
-      toast.success('Cover photo updated');
-    } catch (err) {
-      setCoverError(err instanceof Error ? err.message : 'Could not upload the cover photo.');
-      toast.error(err instanceof Error ? err.message : 'Could not upload the cover photo.');
-    } finally {
-      URL.revokeObjectURL(previewUrl);
-      setCoverPreview(null);
-      setUploading(false);
-    }
-  }
-
-  async function removeCover() {
-    if (uploading) return;
-    setCoverError(null);
-    setUploading(true);
-    try {
-      await usersService.updateProfile({ coverUrl: null });
-      await reloadProfile();
-      toast.success('Cover photo removed');
-    } catch (err) {
-      setCoverError(err instanceof Error ? err.message : 'Could not remove the cover photo.');
-      toast.error(err instanceof Error ? err.message : 'Could not remove the cover photo.');
-    } finally {
-      setUploading(false);
-    }
-  }
-
   if (!user) return null;
+  if (!profileReady) {
+    return (
+      <div className="mx-auto max-w-5xl space-y-4" aria-busy="true" aria-label="Loading settings">
+        <Skeleton className="h-28" />
+        <Skeleton className="h-12" />
+        <Skeleton className="h-64" />
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-5xl space-y-5 pb-12">
@@ -494,7 +503,7 @@ export function SettingsClient() {
           <button
             key={value}
             type="button"
-            onClick={() => setTab(value)}
+            onClick={() => selectTab(value)}
             className={cn(
               'shrink-0 rounded-lg px-3 py-2 text-sm font-medium transition-all',
               tab === value
@@ -535,32 +544,17 @@ export function SettingsClient() {
             </Card>
 
             <Card className="overflow-hidden p-0">
-              <div
-                className={cn(
-                  'relative h-24',
-                  isCompany
-                    ? 'bg-gradient-to-br from-amber-500 via-orange-500 to-rose-500'
-                    : 'bg-gradient-to-br from-sky-500 via-indigo-500 to-violet-500',
-                )}
-              >
-                {(coverPreview || profile?.profile?.coverUrl) && (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={coverPreview || profile?.profile?.coverUrl || ''}
-                    alt=""
-                    className="absolute inset-0 h-full w-full object-cover"
-                  />
-                )}
-              </div>
-              <div className="flex flex-col items-center gap-4 px-5 pb-5 text-center">
-                <div className="-mt-8">
+              <div className="flex flex-col items-center gap-4 px-5 py-6 text-center">
                   <Avatar
                     src={avatarPreview ?? profile?.profile?.avatarUrl}
-                    name={form.company || form.headline || profile?.username || user.username}
+                    name={
+                      isCompany
+                        ? form.company || user.username
+                        : form.fullName || form.username || user.username
+                    }
                     size="lg"
                     className="ring-4 ring-surface"
                   />
-                </div>
                 <div className="flex flex-wrap items-center justify-center gap-2">
                   <label className="inline-flex cursor-pointer items-center rounded-lg border border-accent/40 bg-accent/10 px-3 py-2 text-sm font-medium text-accent transition-colors hover:bg-accent/20">
                     <input
@@ -580,34 +574,10 @@ export function SettingsClient() {
                     </Button>
                   )}
                 </div>
-                <div className="flex flex-wrap items-center justify-center gap-2">
-                  <label className="inline-flex cursor-pointer items-center rounded-lg border border-border bg-elevated px-3 py-2 text-sm font-medium text-foreground transition-colors hover:border-strong">
-                    <input
-                      type="file"
-                      name="cover-photo"
-                      aria-label="Upload cover photo"
-                      accept={PROFILE_IMAGE_ACCEPT}
-                      className="hidden"
-                      onChange={(event) => void onCoverChange(event)}
-                      disabled={uploading}
-                    />
-                    {profile?.profile?.coverUrl ? 'Change cover' : 'Add cover'}
-                  </label>
-                  {profile?.profile?.coverUrl && (
-                    <Button size="sm" variant="ghost" onClick={() => void removeCover()} disabled={uploading}>
-                      Remove cover
-                    </Button>
-                  )}
-                </div>
                 <p className="text-xs text-subtle">PNG, JPG, JPEG or WEBP up to 5 MB.</p>
                 {avatarError && (
                   <p role="alert" className="text-xs text-danger">
                     {avatarError}
-                  </p>
-                )}
-                {coverError && (
-                  <p role="alert" className="text-xs text-danger">
-                    {coverError}
                   </p>
                 )}
               </div>
@@ -644,6 +614,17 @@ export function SettingsClient() {
                     placeholder="Acme Studio"
                   />
                 )}
+                {!isCompany && (
+                  <Input
+                    label="Full name"
+                    value={form.fullName}
+                    onChange={(e) => setForm({ ...form, fullName: e.target.value })}
+                    error={fieldErrors.fullName}
+                    hint="Shown as your name on your profile. Your @handle stays separate."
+                    placeholder="Med Amine Bali"
+                    maxLength={120}
+                  />
+                )}
                 <Input
                   label={isCompany ? 'Profile handle' : 'Username'}
                   value={form.username}
@@ -660,14 +641,15 @@ export function SettingsClient() {
                   label={isCompany ? 'Tagline' : 'Headline'}
                   value={form.headline}
                   onChange={(e) => setForm({ ...form, headline: e.target.value })}
+                  hint="A short line under your name, like your role or specialty."
                   placeholder={isCompany ? 'We build tools developers love' : 'Full-stack Engineer'}
                 />
                 <Textarea
                   label={isCompany ? 'About the company' : 'Bio'}
-                  rows={3}
+                  rows={4}
                   value={form.bio}
                   onChange={(e) => setForm({ ...form, bio: e.target.value })}
-                  placeholder={isCompany ? 'Tell candidates what you do…' : 'Tell people about yourself…'}
+                  placeholder={isCompany ? 'Tell candidates what you do…' : 'A longer introduction shown below your headline…'}
                 />
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Input
@@ -778,38 +760,96 @@ export function SettingsClient() {
       )}
 
       {tab === 'privacy' && (
-        <div className="space-y-4">
-          <Card>
+        <div className="space-y-5">
+          <div className="relative overflow-hidden rounded-2xl border border-accent/20 bg-gradient-to-br from-accent/10 via-surface to-surface p-5 sm:p-6">
+            <div className="pointer-events-none absolute -right-12 -top-16 h-40 w-40 rounded-full bg-accent/20 blur-3xl" />
+            <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-accent">
+                  Privacy center
+                </p>
+                <h2 className="mt-1 text-xl font-bold tracking-tight text-foreground">
+                  Control your visibility
+                </h2>
+                <p className="mt-1 max-w-xl text-sm leading-relaxed text-muted">
+                  Decide who can see your profile and reach you. Changes apply across QUITIN
+                  immediately.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <span className="rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-medium text-muted">
+                  {privacy.visibility === 'PUBLIC' ? 'Public profile' : 'Private profile'}
+                </span>
+                <span className="rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-medium text-muted">
+                  {privacy.messagingPermission === 'EVERYONE'
+                    ? 'Open to messages'
+                    : 'Followers only'}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <Card className="border-border/70">
             <CardHeader
               title="Who can see and contact you"
               action={
-                <span className="rounded-full bg-accent/10 px-2.5 py-1 text-[11px] font-medium text-accent">
-                  {privacy.visibility === 'PUBLIC' ? 'Open profile' : 'Private profile'}
+                <span className="rounded-full border border-border bg-elevated px-2.5 py-1 text-[11px] font-medium text-subtle">
+                  Private to you
                 </span>
               }
             />
-            <div className="space-y-5">
+            <div className="space-y-6">
               <ChoiceGroup
                 label="Profile visibility"
+                description="Control who can open your profile page."
                 value={privacy.visibility}
-                onChange={(value) => setPrivacy({ ...privacy, visibility: value as 'PUBLIC' | 'PRIVATE' })}
+                onChange={(value) =>
+                  setPrivacy({ ...privacy, visibility: value as 'PUBLIC' | 'PRIVATE' })
+                }
                 options={[
-                  { value: 'PUBLIC', title: 'Public', description: 'Anyone can view your profile.' },
-                  { value: 'PRIVATE', title: 'Private', description: 'Only people you follow can view it.' },
+                  {
+                    value: 'PUBLIC',
+                    title: 'Public',
+                    description: 'Anyone can find and view your profile.',
+                    icon: 'globe',
+                  },
+                  {
+                    value: 'PRIVATE',
+                    title: 'Private',
+                    description: 'Only people who follow you can view the full profile.',
+                    icon: 'lock',
+                  },
                 ]}
               />
               <ChoiceGroup
                 label="Who can message you"
+                description="Set a boundary for incoming conversations."
                 value={privacy.messagingPermission}
                 onChange={(value) =>
-                  setPrivacy({ ...privacy, messagingPermission: value as 'EVERYONE' | 'FOLLOWERS' })
+                  setPrivacy({
+                    ...privacy,
+                    messagingPermission: value as 'EVERYONE' | 'FOLLOWERS',
+                  })
                 }
                 options={[
-                  { value: 'EVERYONE', title: 'Everyone', description: 'Anyone can start a conversation.' },
-                  { value: 'FOLLOWERS', title: 'Followers only', description: 'Only followers can message you.' },
+                  {
+                    value: 'EVERYONE',
+                    title: 'Everyone',
+                    description: 'Anyone can start a conversation with you.',
+                    icon: 'message',
+                  },
+                  {
+                    value: 'FOLLOWERS',
+                    title: 'Followers only',
+                    description: 'Only approved followers can message you.',
+                    icon: 'users',
+                  },
                 ]}
               />
-              <div className="flex justify-end border-t border-border pt-4">
+              <div className="flex flex-col-reverse gap-3 border-t border-border pt-5 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-xs leading-relaxed text-subtle">
+                  Private profiles still let companies discover your public headline in search.
+                </p>
                 <Button onClick={() => void savePrivacy()} loading={privacySaving}>
                   Save privacy settings
                 </Button>
@@ -818,9 +858,14 @@ export function SettingsClient() {
           </Card>
 
           <div className="grid gap-4 lg:grid-cols-2">
-            <Card>
+            <Card className="border-border/70 bg-gradient-to-b from-surface to-elevated/40">
               <CardHeader
-                title="Blocked users"
+                title={
+                  <span className="flex items-center gap-2">
+                    <PrivacyIcon name="users" className="h-4 w-4 text-accent" />
+                    Blocked users
+                  </span>
+                }
                 action={
                   <span className="rounded-full bg-elevated px-2.5 py-1 text-[11px] font-medium text-subtle">
                     {blockedUsers.length}
@@ -856,9 +901,14 @@ export function SettingsClient() {
               )}
             </Card>
 
-            <Card>
+            <Card className="border-border/70 bg-gradient-to-b from-surface to-elevated/40">
               <CardHeader
-                title="Follow requests"
+                title={
+                  <span className="flex items-center gap-2">
+                    <PrivacyIcon name="message" className="h-4 w-4 text-accent" />
+                    Follow requests
+                  </span>
+                }
                 action={
                   <span className="rounded-full bg-accent/10 px-2.5 py-1 text-[11px] font-medium text-accent">
                     {followRequests.length} pending
@@ -914,25 +964,31 @@ export function SettingsClient() {
       {tab === 'security' && (
         <div className="space-y-4">
           <Card>
-            <CardHeader title="Change password" />
+            <CardHeader title={hasPassword ? 'Change password' : 'Set a password'} />
             <p className="mb-4 text-sm text-muted">
-              Passwords stay hidden. Nothing you type here is shown on your profile.
+              {hasPassword
+                ? 'Use at least 8 characters. Passwords stay hidden while you type, and other signed-in devices are logged out after a change.'
+                : 'This account currently signs in with Google or Facebook. Set a password if you also want to log in with email.'}
             </p>
             <div className="grid max-w-md gap-4">
-              <PasswordInput
-                label="Current password"
-                name="current-password"
-                autoComplete="current-password"
-                value={passwordForm.currentPassword}
-                onChange={(e) =>
-                  setPasswordForm({ ...passwordForm, currentPassword: e.target.value })
-                }
-              />
+              {hasPassword && (
+                <PasswordInput
+                  label="Current password"
+                  name="current-password"
+                  autoComplete="current-password"
+                  value={passwordForm.currentPassword}
+                  error={passwordFieldErrors.currentPassword}
+                  onChange={(e) =>
+                    setPasswordForm({ ...passwordForm, currentPassword: e.target.value })
+                  }
+                />
+              )}
               <PasswordInput
                 label="New password"
                 name="new-password"
                 autoComplete="new-password"
                 value={passwordForm.newPassword}
+                error={passwordFieldErrors.newPassword}
                 onChange={(e) => setPasswordForm({ ...passwordForm, newPassword: e.target.value })}
               />
               <PasswordInput
@@ -940,15 +996,20 @@ export function SettingsClient() {
                 name="confirm-password"
                 autoComplete="new-password"
                 value={passwordForm.confirmPassword}
-                error={passwordError ?? undefined}
+                error={passwordFieldErrors.confirmPassword}
                 onChange={(e) =>
                   setPasswordForm({ ...passwordForm, confirmPassword: e.target.value })
                 }
               />
             </div>
+            {passwordError && (
+              <p role="alert" className="mt-3 text-sm text-danger">
+                {passwordError}
+              </p>
+            )}
             <div className="mt-4 flex justify-end border-t border-border pt-4">
               <Button onClick={() => void changePassword()} loading={changingPassword}>
-                Update password
+                {hasPassword ? 'Update password' : 'Save password'}
               </Button>
             </div>
           </Card>
@@ -980,7 +1041,7 @@ export function SettingsClient() {
                 )}
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className={cn('grid gap-4', hasPassword && 'sm:grid-cols-2')}>
                 <Input
                   label="New email address"
                   type="email"
@@ -989,23 +1050,32 @@ export function SettingsClient() {
                   onChange={(e) => setEmailForm({ ...emailForm, email: e.target.value })}
                   placeholder="you@example.com"
                 />
-                <PasswordInput
-                  label="Current password"
-                  name="email-current-password"
-                  autoComplete="current-password"
-                  value={emailForm.currentPassword}
-                  onChange={(e) => setEmailForm({ ...emailForm, currentPassword: e.target.value })}
-                  placeholder="Required to confirm it is you"
-                />
+                {hasPassword && (
+                  <PasswordInput
+                    label="Confirm with your password"
+                    name="email-current-password"
+                    autoComplete="current-password"
+                    value={emailForm.currentPassword}
+                    onChange={(e) => setEmailForm({ ...emailForm, currentPassword: e.target.value })}
+                    placeholder="Required to confirm it is you"
+                  />
+                )}
               </div>
+              {emailError && (
+                <p role="alert" className="text-sm text-danger">
+                  {emailError}
+                </p>
+              )}
               <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-4">
-                <Button
-                  variant="secondary"
-                  onClick={() => void resendVerification()}
-                  loading={resendingVerification}
-                >
-                  Resend verification
-                </Button>
+                {(!user.emailVerifiedAt || user.pendingEmail) && (
+                  <Button
+                    variant="secondary"
+                    onClick={() => void resendVerification()}
+                    loading={resendingVerification}
+                  >
+                    Resend verification
+                  </Button>
+                )}
                 <Button onClick={() => void changeEmail()} loading={emailBusy}>
                   Change email
                 </Button>
@@ -1015,8 +1085,10 @@ export function SettingsClient() {
 
           <Card className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <p className="text-sm font-semibold text-foreground">Session</p>
-              <p className="mt-1 text-xs text-subtle">Sign out of this device. You can log back in anytime.</p>
+              <p className="text-sm font-semibold text-foreground">This device</p>
+              <p className="mt-1 text-xs text-subtle">
+                Sign out here. Changing your password also ends sessions on other devices.
+              </p>
             </div>
             <Button variant="secondary" onClick={() => void logout()}>
               Log out
@@ -1078,7 +1150,7 @@ export function SettingsClient() {
                         : 'border-border text-transparent',
                     )}
                   >
-                    ✓
+                    <span aria-hidden>✓</span>
                   </span>
                 </div>
               </button>
@@ -1116,7 +1188,7 @@ export function SettingsClient() {
             <Button
               variant="danger"
               loading={deleteBusy}
-              disabled={!deletePassword}
+              disabled={hasPassword ? !deletePassword : deleteConfirm.trim().toLowerCase() !== user.username}
               onClick={() => void deleteAccount()}
             >
               Confirm deletion
@@ -1124,64 +1196,149 @@ export function SettingsClient() {
           </>
         }
       >
-        <PasswordInput
-          label="Password"
-          name="delete-password"
-          autoComplete="current-password"
-          value={deletePassword}
-          onChange={(e) => setDeletePassword(e.target.value)}
-          placeholder="Enter your password to confirm"
-        />
+        {hasPassword ? (
+          <PasswordInput
+            label="Password"
+            name="delete-password"
+            autoComplete="current-password"
+            value={deletePassword}
+            onChange={(e) => setDeletePassword(e.target.value)}
+            placeholder="Enter your password to confirm"
+          />
+        ) : (
+          <Input
+            label={`Type ${user.username} to confirm`}
+            name="delete-username"
+            value={deleteConfirm}
+            onChange={(e) => setDeleteConfirm(e.target.value)}
+            placeholder={user.username}
+          />
+        )}
       </Modal>
     </div>
   );
 }
 
+function PrivacyIcon({
+  name,
+  className,
+}: {
+  name: 'globe' | 'lock' | 'message' | 'users' | 'shield' | 'key' | 'logout';
+  className?: string;
+}) {
+  const common = {
+    className: cn('h-5 w-5', className),
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.8,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+    'aria-hidden': true,
+  };
+  if (name === 'globe') {
+    return (
+      <svg {...common}>
+        <circle cx="12" cy="12" r="9" />
+        <path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18" />
+      </svg>
+    );
+  }
+  if (name === 'lock') {
+    return (
+      <svg {...common}>
+        <rect x="4" y="10" width="16" height="10" rx="2" />
+        <path d="M8 10V7a4 4 0 0 1 8 0v3" />
+      </svg>
+    );
+  }
+  if (name === 'message') {
+    return (
+      <svg {...common}>
+        <path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z" />
+      </svg>
+    );
+  }
+  return (
+    <svg {...common}>
+      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+      <circle cx="9" cy="7" r="4" />
+      <path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />
+    </svg>
+  );
+}
+
 function ChoiceGroup({
   label,
+  description,
   value,
   options,
   onChange,
 }: {
   label: string;
+  description?: string;
   value: string;
-  options: { value: string; title: string; description: string }[];
+  options: {
+    value: string;
+    title: string;
+    description: string;
+    icon: 'globe' | 'lock' | 'message' | 'users';
+  }[];
   onChange: (value: string) => void;
 }) {
   return (
-    <div>
-      <p className="mb-2 text-sm font-medium text-foreground">{label}</p>
-      <div className="grid gap-2 sm:grid-cols-2">
-        {options.map((option) => (
-          <button
-            key={option.value}
-            type="button"
-            onClick={() => onChange(option.value)}
-            className={cn(
-              'rounded-xl border px-4 py-3 text-left transition-all',
-              value === option.value
-                ? 'border-accent bg-accent/10 shadow-sm shadow-accent/10'
-                : 'border-border bg-elevated hover:border-strong',
-            )}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-sm font-semibold text-foreground">{option.title}</span>
+    <fieldset>
+      <legend className="text-sm font-semibold text-foreground">{label}</legend>
+      {description && <p className="mt-1 text-xs text-subtle">{description}</p>}
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        {options.map((option) => {
+          const active = value === option.value;
+          return (
+            <button
+              key={option.value}
+              type="button"
+              aria-pressed={active}
+              onClick={() => onChange(option.value)}
+              className={cn(
+                'group relative flex items-start gap-3 rounded-2xl border p-4 text-left transition-all',
+                active
+                  ? 'border-accent bg-accent/10 shadow-sm shadow-accent/10'
+                  : 'border-border bg-elevated/60 hover:border-strong hover:bg-elevated',
+              )}
+            >
               <span
                 className={cn(
-                  'flex h-4 w-4 items-center justify-center rounded-full border text-[9px]',
-                  value === option.value
-                    ? 'border-accent bg-accent text-white'
-                    : 'border-strong text-transparent',
+                  'flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors',
+                  active
+                    ? 'bg-accent text-accent-foreground'
+                    : 'bg-surface text-muted group-hover:text-foreground',
                 )}
               >
-                ✓
+                <PrivacyIcon name={option.icon} />
               </span>
-            </div>
-            <p className="mt-1 text-xs leading-relaxed text-subtle">{option.description}</p>
-          </button>
-        ))}
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-semibold text-foreground">{option.title}</span>
+                  <span
+                    className={cn(
+                      'flex h-5 w-5 items-center justify-center rounded-full border text-[10px]',
+                      active
+                        ? 'border-accent bg-accent text-accent-foreground'
+                        : 'border-strong text-transparent',
+                    )}
+                  >
+                    ✓
+                  </span>
+                </span>
+                <span className="mt-1 block text-xs leading-relaxed text-subtle">
+                  {option.description}
+                </span>
+              </span>
+            </button>
+          );
+        })}
       </div>
-    </div>
+    </fieldset>
   );
 }
 
@@ -1257,8 +1414,8 @@ function ExperienceSection({
         company: draft.company,
         location: draft.location || undefined,
         description: draft.description || undefined,
-        startDate: draft.startDate ? new Date(draft.startDate).toISOString() : undefined,
-        endDate: draft.current || !draft.endDate ? undefined : new Date(draft.endDate).toISOString(),
+        startDate: dateOnlyToIso(draft.startDate),
+        endDate: draft.current ? undefined : dateOnlyToIso(draft.endDate),
         current: draft.current,
       };
       if (editingId) {
@@ -1454,8 +1611,8 @@ function EducationSection({
         school: draft.school,
         degree: draft.degree || undefined,
         fieldOfStudy: draft.fieldOfStudy || undefined,
-        startDate: draft.startDate ? new Date(draft.startDate).toISOString() : undefined,
-        endDate: draft.endDate ? new Date(draft.endDate).toISOString() : undefined,
+        startDate: dateOnlyToIso(draft.startDate),
+        endDate: dateOnlyToIso(draft.endDate),
       };
       if (editingId) {
         await usersService.updateEducation(editingId, payload);

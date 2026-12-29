@@ -12,6 +12,15 @@ import { useAuth } from '@/hooks/useAuth';
 import { jobsService } from '@/lib/services';
 import type { JobType } from '@/types';
 
+function parseSalary(value: string) {
+  if (!value.trim()) return undefined;
+  const amount = Number(value);
+  if (!Number.isInteger(amount) || amount < 0) {
+    throw new Error('Salary must be a whole number');
+  }
+  return amount;
+}
+
 const TYPES: { value: JobType; label: string; hint: string }[] = [
   { value: 'FULL_TIME', label: 'Full-time', hint: 'Ongoing role' },
   { value: 'PART_TIME', label: 'Part-time', hint: 'Fewer hours' },
@@ -50,9 +59,12 @@ export default function NewJobPage() {
         description: form.description,
         location: form.location,
         type: form.type,
-        salaryMin: form.salaryMin ? Number(form.salaryMin) : undefined,
-        salaryMax: form.salaryMax ? Number(form.salaryMax) : undefined,
-        questions: questions.map((prompt) => prompt.trim()).filter(Boolean).map((prompt) => ({ prompt, required: true })),
+        salaryMin: parseSalary(form.salaryMin),
+        salaryMax: parseSalary(form.salaryMax),
+        questions: questions
+          .map((prompt) => prompt.trim())
+          .filter(Boolean)
+          .map((prompt) => ({ prompt: prompt.slice(0, 300), required: true })),
       });
       toast.success('Job offer posted');
       router.push(`/jobs/${job.id}`);
@@ -132,6 +144,7 @@ export default function NewJobPage() {
                 label="Minimum salary (optional)"
                 type="number"
                 min={0}
+                step={1}
                 value={form.salaryMin}
                 onChange={(e) => setForm({ ...form, salaryMin: e.target.value })}
               />
@@ -140,6 +153,7 @@ export default function NewJobPage() {
                 label="Maximum salary (optional)"
                 type="number"
                 min={0}
+                step={1}
                 value={form.salaryMax}
                 onChange={(e) => setForm({ ...form, salaryMax: e.target.value })}
               />

@@ -34,9 +34,9 @@ export class VerifyEmailDto {
 }
 
 export class ChangePasswordDto {
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  currentPassword: string;
+  currentPassword?: string;
 
   @IsString()
   @MinLength(8, { message: 'Password must be at least 8 characters long' })

@@ -10,6 +10,7 @@ import { EmptyState, Spinner } from '@/components/ui/Feedback';
 import { FollowButton } from '@/components/users/FollowButton';
 import { postsService } from '@/lib/services';
 import { useAuth } from '@/hooks/useAuth';
+import { displayNameForUser, headlineForUser } from '@/lib/profileDisplay';
 import type { Post } from '@/types';
 
 export default function PostPage() {
@@ -65,7 +66,7 @@ export default function PostPage() {
 
   return (
     <div className="mx-auto grid max-w-4xl gap-6 lg:grid-cols-[minmax(0,1fr)_260px]">
-      <div className="space-y-4">
+      <div className="min-w-0 space-y-4">
         <button
           type="button"
           onClick={() => router.back()}
@@ -88,13 +89,14 @@ export default function PostPage() {
               About the author
             </p>
             <Link href={`/profile/${post.author.username}`} className="flex items-center gap-3">
-              <Avatar src={post.author.profile?.avatarUrl} name={post.author.username} size="lg" />
+              <Avatar src={post.author.profile?.avatarUrl} name={displayNameForUser(post.author)} size="lg" />
               <div className="min-w-0">
                 <p className="truncate text-sm font-semibold text-foreground">
-                  @{post.author.username}
+                  {displayNameForUser(post.author)}
                 </p>
+                <p className="truncate text-xs text-subtle">@{post.author.username}</p>
                 <p className="truncate text-xs text-subtle">
-                  {post.author.profile?.headline || 'QUITIN member'}
+                  {headlineForUser(post.author) || 'QUITIN member'}
                 </p>
               </div>
             </Link>

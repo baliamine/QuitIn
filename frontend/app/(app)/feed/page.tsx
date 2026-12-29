@@ -12,6 +12,7 @@ import { EmptyState, Skeleton } from '@/components/ui/Feedback';
 import { postsService, usersService } from '@/lib/services';
 import { useAuth } from '@/hooks/useAuth';
 import { DashboardStrip } from '@/components/home/DashboardStrip';
+import { displayNameForUser, headlineForUser } from '@/lib/profileDisplay';
 import { cn } from '@/lib/utils';
 import type { Post, User } from '@/types';
 
@@ -93,6 +94,8 @@ export default function FeedPage() {
       });
       setPosts((current) => [...current, ...feed.posts]);
       setHasMore(feed.posts.length === PAGE_SIZE);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not load more posts');
     } finally {
       setLoadingMore(false);
     }
@@ -100,7 +103,7 @@ export default function FeedPage() {
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
-      <div className="space-y-4">
+      <div className="min-w-0 space-y-4">
         <DashboardStrip />
 
         <div className="flex justify-end">
@@ -131,6 +134,11 @@ export default function FeedPage() {
         <CreatePost
           onCreated={(post) => {
             setPosts((prev) => [post, ...prev]);
+            setUser((current) =>
+              current?._count
+                ? { ...current, _count: { ...current._count, posts: (current._count.posts ?? 0) + 1 } }
+                : current,
+            );
             if (tab === 'mine') setTab('mine');
           }}
         />
@@ -174,18 +182,19 @@ export default function FeedPage() {
         )}
       </div>
 
-      <aside className="hidden lg:block">
+      <aside className="hidden min-w-0 lg:block">
         <div className="sticky top-20 space-y-4">
           {user && (
             <Card className="p-4">
               <Link href={`/profile/${user.username}`} className="flex items-center gap-3">
-                <Avatar src={user.profile?.avatarUrl} name={user.username} />
+                <Avatar src={user.profile?.avatarUrl} name={displayNameForUser(user)} />
                 <div className="min-w-0">
                   <p className="truncate text-sm font-semibold text-foreground">
-                    @{user.username}
+                    {displayNameForUser(user)}
                   </p>
+                  <p className="truncate text-xs text-subtle">@{user.username}</p>
                   <p className="truncate text-xs text-subtle">
-                    {user.profile?.headline || 'Add a headline'}
+                    {headlineForUser(user) || 'Add a headline'}
                   </p>
                 </div>
               </Link>

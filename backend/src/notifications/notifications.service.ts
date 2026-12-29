@@ -192,7 +192,7 @@ export class NotificationsService {
   private async invalidRows(userId: string, rows: NotificationForValidation[]) {
     const invalid = new Set<string>();
     const postIds = new Set<string>();
-    const jobIds = new Set<string>();
+    const applicationIds = new Set<string>();
     const messageEntityIds = new Set<string>();
     const callIds = new Set<string>();
     const meetingIds = new Set<string>();
@@ -204,7 +204,7 @@ export class NotificationsService {
       }
       if (!row.entityId) continue;
       if (POST_NOTIFICATION_TYPES.includes(row.type)) postIds.add(row.entityId);
-      else if (JOB_NOTIFICATION_TYPES.includes(row.type)) jobIds.add(row.entityId);
+      else if (JOB_NOTIFICATION_TYPES.includes(row.type)) applicationIds.add(row.entityId);
       else if (row.type === 'MESSAGE') messageEntityIds.add(row.entityId);
       else if (row.type === 'CALL') callIds.add(row.entityId);
       else if (row.type === 'MEETING') meetingIds.add(row.entityId);
@@ -213,16 +213,16 @@ export class NotificationsService {
       }
     }
 
-    const [posts, jobs, messages, calls, meetings, followRequests] = await Promise.all([
+    const [posts, applications, messages, calls, meetings, followRequests] = await Promise.all([
       postIds.size
         ? this.prisma.post.findMany({
             where: { id: { in: [...postIds] } },
             select: { id: true },
           })
         : [],
-      jobIds.size
-        ? this.prisma.job.findMany({
-            where: { id: { in: [...jobIds] } },
+      applicationIds.size
+        ? this.prisma.jobApplication.findMany({
+            where: { id: { in: [...applicationIds] } },
             select: { id: true },
           })
         : [],
@@ -253,7 +253,7 @@ export class NotificationsService {
     ]);
 
     const postSet = new Set(posts.map((post) => post.id));
-    const jobSet = new Set(jobs.map((job) => job.id));
+    const applicationSet = new Set(applications.map((application) => application.id));
     const messageMap = new Map(messages.map((message) => [message.id, message]));
     const callSet = new Set(calls.map((call) => call.id));
     const meetingSet = new Set(meetings.map((meeting) => meeting.id));
@@ -286,7 +286,7 @@ export class NotificationsService {
       if (POST_NOTIFICATION_TYPES.includes(row.type)) {
         if (!row.entityId || !postSet.has(row.entityId)) invalid.add(row.id);
       } else if (JOB_NOTIFICATION_TYPES.includes(row.type)) {
-        if (!row.entityId || !jobSet.has(row.entityId)) invalid.add(row.id);
+        if (!row.entityId || !applicationSet.has(row.entityId)) invalid.add(row.id);
       } else if (row.type === 'MESSAGE') {
         if (!row.entityId) invalid.add(row.id);
         else {
@@ -323,7 +323,8 @@ export class NotificationsService {
           select: {
             id: true,
             username: true,
-            profile: { select: { avatarUrl: true, headline: true } },
+            role: true,
+            profile: { select: { avatarUrl: true, fullName: true, headline: true, company: true } },
           },
         },
       },

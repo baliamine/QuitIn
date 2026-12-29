@@ -7,6 +7,7 @@ import { existsSync } from 'fs';
 import { join, resolve, sep } from 'path';
 import type { NextFunction, Request, Response } from 'express';
 import { AppModule } from './app.module';
+import { AuthService } from './auth/auth.service';
 import { uploadsDir } from './common/paths';
 import { browserOrigins } from './common/origins';
 import { MediaStorage } from './common/storage/media-storage.service';
@@ -20,6 +21,8 @@ async function bootstrap() {
   const config = app.get(ConfigService);
   const port = config.get<number>('PORT', 4000);
   const media = app.get(MediaStorage);
+  const auth = app.get(AuthService);
+  const cookieName = config.get<string>('COOKIE_NAME', 'quitin_token');
   const nodeEnv = config.get<string>('NODE_ENV', 'development');
 
   if (nodeEnv === 'production') app.set('trust proxy', 1);
@@ -44,8 +47,20 @@ async function bootstrap() {
       res.status(404).end();
       return;
     }
-    // Upload names are random UUIDs, so a replaced picture is a new URL.
-    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    // Post, message, and assistant attachments live under /uploads/files.
+    // Those URLs must not be readable without a valid session cookie.
+    if (relative.startsWith('files/')) {
+      const token = req.cookies?.[cookieName];
+      const payload = typeof token === 'string' ? await auth.verifyToken(token) : null;
+      if (!payload?.sub || payload.purpose) {
+        res.status(401).end();
+        return;
+      }
+      res.setHeader('Cache-Control', 'private, max-age=3600');
+    } else {
+      // Avatar names are random UUIDs, so a replaced picture is a new URL.
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    }
     if (existsSync(local)) {
       res.sendFile(local);
       return;

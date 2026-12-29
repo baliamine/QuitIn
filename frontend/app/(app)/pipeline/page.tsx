@@ -7,6 +7,7 @@ import { EmptyState, Skeleton } from '@/components/ui/Feedback';
 import { useToast } from '@/components/ui/Toast';
 import { APPLICATION_LABELS, BOARD_COLUMNS, STATUS_CHIP, needsConfirm } from '@/lib/applicationStatus';
 import { applicationsService, jobsService } from '@/lib/services';
+import { RoleGate } from '@/components/layout/RoleGate';
 import { getSocket } from '@/lib/socket';
 import type { ApplicationStatus } from '@/types';
 
@@ -77,6 +78,7 @@ export default function PipelinePage() {
   }
 
   return (
+    <RoleGate role="COMPANY" fallback="/applications">
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
@@ -225,6 +227,7 @@ export default function PipelinePage() {
         </div>
       )}
     </div>
+    </RoleGate>
   );
 }
 

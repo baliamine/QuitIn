@@ -6,6 +6,7 @@ import { Badge, EmptyState, Skeleton } from '@/components/ui/Feedback';
 import { buttonClasses } from '@/components/ui/Button';
 import { APPLICATION_LABELS, STATUS_CHIP, candidateNextAction } from '@/lib/applicationStatus';
 import { applicationsService } from '@/lib/services';
+import { RoleGate } from '@/components/layout/RoleGate';
 import type { ApplicationStatus, JobApplication } from '@/types';
 
 const FILTERS: ApplicationStatus[] = [
@@ -44,6 +45,7 @@ export default function ApplicationsPage() {
   }, [query, status]);
 
   return (
+    <RoleGate role="JOBSEEKER" fallback="/pipeline">
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
@@ -137,5 +139,6 @@ export default function ApplicationsPage() {
         </div>
       )}
     </div>
+    </RoleGate>
   );
 }

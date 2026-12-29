@@ -18,8 +18,8 @@ export class CallsController {
   }
 
   @Get('calls/:id')
-  get(@Param('id') id: string) {
-    return this.calls.getCall(id);
+  get(@CurrentUser('id') userId: string, @Param('id') id: string) {
+    return this.calls.getCall(id, userId);
   }
 
   @Patch('calls/:id/accept')

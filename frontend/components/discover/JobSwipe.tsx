@@ -101,7 +101,12 @@ export function JobSwipe() {
       return;
     }
     const alreadySaved = savedIds.includes(job.id);
-    await recruitmentService.saveJob(job.id);
+    try {
+      await recruitmentService.saveJob(job.id);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not save this job');
+      return 'stay' as const;
+    }
     setSavedIds((current) => (current.includes(job.id) ? current : [job.id, ...current]));
     const decision: Decision = { kind: 'save', job, alreadySaved };
     setHistory((current) => [decision, ...current].slice(0, 12));

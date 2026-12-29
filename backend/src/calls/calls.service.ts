@@ -56,14 +56,22 @@ export class CallsService {
     await this.assertNotBlocked(callerId, calleeId);
 
     if (dto.conversationId) {
-      const participant = await this.prisma.conversationParticipant.findUnique({
-        where: {
-          conversationId_userId: { conversationId: dto.conversationId, userId: calleeId },
-        },
-        select: { id: true },
-      });
-      if (!participant) {
-        throw new BadRequestException('The callee is not part of that conversation');
+      const [callerParticipant, calleeParticipant] = await Promise.all([
+        this.prisma.conversationParticipant.findUnique({
+          where: {
+            conversationId_userId: { conversationId: dto.conversationId, userId: callerId },
+          },
+          select: { id: true, deletedAt: true },
+        }),
+        this.prisma.conversationParticipant.findUnique({
+          where: {
+            conversationId_userId: { conversationId: dto.conversationId, userId: calleeId },
+          },
+          select: { id: true, deletedAt: true },
+        }),
+      ]);
+      if (!callerParticipant || callerParticipant.deletedAt || !calleeParticipant || calleeParticipant.deletedAt) {
+        throw new BadRequestException('Both people must be in that conversation');
       }
     }
 
@@ -88,17 +96,20 @@ export class CallsService {
     return call;
   }
 
-  async getCall(callId: string) {
+  async getCall(callId: string, userId?: string) {
     const call = await this.prisma.call.findUnique({
       where: { id: callId },
       include: { caller: CALL_USER_SELECT, callee: CALL_USER_SELECT },
     });
     if (!call) throw new NotFoundException('Call not found');
+    if (userId && call.callerId !== userId && call.calleeId !== userId) {
+      throw new NotFoundException('Call not found');
+    }
     return call;
   }
 
   async accept(callId: string, userId: string) {
-    const call = await this.getCall(callId);
+    const call = await this.getCall(callId, userId);
     if (call.calleeId !== userId) throw new ForbiddenException('Not your call');
     if (call.status !== 'RINGING') throw new BadRequestException('This call is no longer ringing');
     return this.prisma.call.update({
@@ -109,7 +120,7 @@ export class CallsService {
   }
 
   async reject(callId: string, userId: string) {
-    const call = await this.getCall(callId);
+    const call = await this.getCall(callId, userId);
     if (call.calleeId !== userId) throw new ForbiddenException('Not your call');
     if (call.status !== 'RINGING') throw new BadRequestException('This call is no longer ringing');
     return this.prisma.call.update({
@@ -120,7 +131,7 @@ export class CallsService {
   }
 
   async end(callId: string, userId: string) {
-    const call = await this.getCall(callId);
+    const call = await this.getCall(callId, userId);
     if (call.callerId !== userId && call.calleeId !== userId) {
       throw new ForbiddenException('Not your call');
     }

@@ -29,6 +29,11 @@ function storage() {
 export class DocumentsController {
   constructor(private readonly documents: DocumentsService) {}
 
+  @Get('cv/latest')
+  latestCv(@CurrentUser('id') userId: string) {
+    return this.documents.latestCv(userId);
+  }
+
   @Post('cv')
   @UseInterceptors(
     FileInterceptor('file', { storage: storage(), limits: { fileSize: DOCUMENT_MAX_BYTES } }),

@@ -30,6 +30,7 @@ const PUBLIC_USER_FIELDS = {
   profile: {
     select: {
       avatarUrl: true,
+      fullName: true,
       headline: true,
       bio: true,
       location: true,
@@ -92,10 +93,13 @@ export class AuthService {
     if (!token || token.type !== type || token.usedAt || token.expiresAt < new Date()) {
       throw new BadRequestException('This link is invalid or has expired');
     }
-    await this.prisma.emailToken.update({
-      where: { id: token.id },
+    const consumed = await this.prisma.emailToken.updateMany({
+      where: { id: token.id, usedAt: null },
       data: { usedAt: new Date() },
     });
+    if (consumed.count !== 1) {
+      throw new BadRequestException('This link is invalid or has expired');
+    }
     return token;
   }
 
@@ -124,9 +128,10 @@ export class AuthService {
 
     const passwordHash = await passwordHashPromise;
 
-    // Without a mail provider configured, auto-verify so local accounts are not
-    // locked out of features that require a confirmed address.
-    const autoVerify = !this.mail.isConfigured;
+    // Local development can auto-verify when mail is not configured. Production
+    // must keep the address pending until the user confirms it.
+    const autoVerify =
+      !this.mail.isConfigured && this.config.get<string>('NODE_ENV') !== 'production';
 
     const created = await this.prisma.user.create({
       data: {
@@ -136,15 +141,16 @@ export class AuthService {
         passwordHash,
         emailVerifiedAt: autoVerify ? new Date() : null,
         profile: {
-          create: {
-            headline: dto.name,
-          },
+          create:
+            dto.role === 'COMPANY'
+              ? { company: dto.name.trim() }
+              : { fullName: dto.name.trim() },
         },
       },
-      select: PUBLIC_USER_FIELDS,
+      select: { ...PUBLIC_USER_FIELDS, passwordHash: true },
     });
     // A brand-new account has no posts or follows. Skip the three COUNT queries.
-    const user = { ...created, _count: { posts: 0, followers: 0, following: 0 } };
+    const user = this.toPublicUser({ ...created, _count: { posts: 0, followers: 0, following: 0 } });
 
     void this.notifications
       .create(user.id, {
@@ -165,10 +171,12 @@ export class AuthService {
       );
       // The token is stored before we respond. SMTP/Resend must not hold the
       // request open; a failed send is logged and the user can resend.
-      emailVerificationSent = true;
-      void this.mail.sendVerificationEmail(email, username, token).then((sent) => {
-        if (!sent) this.logger.warn(`Verification email for ${email} was not accepted`);
-      });
+      if (this.mail.isConfigured) {
+        emailVerificationSent = true;
+        void this.mail.sendVerificationEmail(email, username, token).then((sent) => {
+          if (!sent) this.logger.warn(`Verification email for ${email} was not accepted`);
+        });
+      }
     }
 
     return { user, emailVerificationSent };
@@ -185,8 +193,7 @@ export class AuthService {
       throw new UnauthorizedException('Invalid email or password');
     }
 
-    const { passwordHash: _passwordHash, ...safe } = user;
-    return safe;
+    return this.toPublicUser(user);
   }
 
   async validateUser(dto: LoginDto) {
@@ -195,10 +202,20 @@ export class AuthService {
   }
 
   async getMe(userId: string) {
-    return this.prisma.user.findUniqueOrThrow({
+    const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: PUBLIC_USER_SELECT,
+      select: { ...PUBLIC_USER_SELECT, passwordHash: true, tokenVersion: true },
     });
+    if (!user) throw new UnauthorizedException();
+    return this.toPublicUser(user);
+  }
+
+  private toPublicUser<T extends { passwordHash?: string; tokenVersion?: number }>(user: T) {
+    const { passwordHash, tokenVersion: _tokenVersion, ...safe } = user;
+    return {
+      ...safe,
+      hasPassword: isPasswordCredential(passwordHash),
+    };
   }
 
   private resetAppUrl(requestOrigin?: string) {
@@ -230,6 +247,9 @@ export class AuthService {
       return { success: true, sent: true, message: generic };
     }
 
+    // Keep the public response identical when mail fails for a real account.
+    const hideSendFailure = this.config.get<string>('NODE_ENV') === 'production';
+
     const token = await this.createEmailToken(
       user.id,
       EmailTokenType.RESET_PASSWORD,
@@ -246,8 +266,8 @@ export class AuthService {
 
     return {
       success: true,
-      sent,
-      message: sent ? generic : 'We could not send the reset email. Please try again in a moment.',
+      sent: hideSendFailure ? true : sent,
+      message: sent || hideSendFailure ? generic : 'We could not send the reset email. Please try again in a moment.',
       // Only exposed in development when the email was not delivered, so the
       // flow can be tested end-to-end without external credentials.
       ...(!sent && this.config.get<string>('NODE_ENV') !== 'production'
@@ -265,7 +285,7 @@ export class AuthService {
     await this.prisma.$transaction([
       this.prisma.user.update({
         where: { id: record.userId },
-        data: { passwordHash },
+        data: { passwordHash, tokenVersion: { increment: 1 } },
       }),
       this.prisma.emailToken.deleteMany({
         where: { userId: record.userId, type: EmailTokenType.RESET_PASSWORD },
@@ -309,20 +329,30 @@ export class AuthService {
     return { success: true, sent };
   }
 
-  async changePassword(userId: string, currentPassword: string, newPassword: string) {
+  async changePassword(userId: string, currentPassword: string | undefined, newPassword: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       select: { passwordHash: true },
     });
     if (!user) throw new UnauthorizedException();
-    const valid = await verifyPassword(currentPassword, user.passwordHash);
-    if (!valid) throw new BadRequestException('Your current password is incorrect');
-    if (currentPassword === newPassword) {
-      throw new BadRequestException('Choose a password different from your current one');
+
+    if (isPasswordCredential(user.passwordHash)) {
+      if (!currentPassword) {
+        throw new BadRequestException('Enter your current password');
+      }
+      const valid = await verifyPassword(currentPassword, user.passwordHash);
+      if (!valid) throw new BadRequestException('Your current password is incorrect');
+      if (currentPassword === newPassword) {
+        throw new BadRequestException('Choose a password different from your current one');
+      }
     }
+
     await this.prisma.user.update({
       where: { id: userId },
-      data: { passwordHash: await hashPassword(newPassword) },
+      data: {
+        passwordHash: await hashPassword(newPassword),
+        tokenVersion: { increment: 1 },
+      },
     });
     return { success: true };
   }
@@ -383,7 +413,7 @@ export class AuthService {
 
     // Local development has no mail provider; apply the change so the flow can
     // still be tested end to end without external credentials.
-    if (!this.mail.isConfigured) {
+    if (!this.mail.isConfigured && this.config.get<string>('NODE_ENV') !== 'production') {
       const applied = await this.confirmEmailChange(token);
       return { success: true, sent: false, autoApplied: true, email: applied.email };
     }
@@ -431,8 +461,24 @@ export class AuthService {
     return { success: true, email: updated.email };
   }
 
-  signToken(payload: { id: string; email: string; username: string }) {
-    return this.jwt.sign({ sub: payload.id, email: payload.email, username: payload.username });
+  async logout(userId: string) {
+    await this.prisma.user.updateMany({
+      where: { id: userId },
+      data: { tokenVersion: { increment: 1 } },
+    });
+  }
+
+  async signToken(payload: { id: string; email: string; username: string }) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: payload.id },
+      select: { tokenVersion: true },
+    });
+    return this.jwt.sign({
+      sub: payload.id,
+      email: payload.email,
+      username: payload.username,
+      tv: user?.tokenVersion ?? 0,
+    });
   }
 
   /**
@@ -441,9 +487,19 @@ export class AuthService {
    * cannot send it to this API. The gateway accepts this token via `auth.token`.
    * It is not a session cookie and is rejected by the HTTP JWT strategy.
    */
-  signSocketToken(payload: { id: string; email: string; username: string }) {
+  async signSocketToken(payload: { id: string; email: string; username: string }) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: payload.id },
+      select: { tokenVersion: true },
+    });
     return this.jwt.sign(
-      { sub: payload.id, email: payload.email, username: payload.username, purpose: 'socket' },
+      {
+        sub: payload.id,
+        email: payload.email,
+        username: payload.username,
+        purpose: 'socket',
+        tv: user?.tokenVersion ?? 0,
+      },
       { expiresIn: '15m' },
     );
   }
@@ -466,7 +522,21 @@ export class AuthService {
   // Used by the WebSocket gateway to authenticate handshake cookies.
   async verifyToken(token: string) {
     try {
-      return await this.jwt.verifyAsync(token);
+      const payload = await this.jwt.verifyAsync<{
+        sub?: string;
+        email?: string;
+        username?: string;
+        purpose?: string;
+        tv?: number;
+      }>(token);
+      if (!payload?.sub) return null;
+      const user = await this.prisma.user.findUnique({
+        where: { id: payload.sub },
+        select: { tokenVersion: true },
+      });
+      if (!user || (payload.tv ?? 0) !== user.tokenVersion) return null;
+      if (payload.purpose && payload.purpose !== 'socket') return null;
+      return payload;
     } catch {
       return null;
     }

@@ -1,8 +1,15 @@
+import Link from 'next/link';
+
 export const metadata = { title: 'Privacy policy · QUITIN' };
 
 export default function PrivacyPage() {
   return (
     <main className="mx-auto max-w-2xl space-y-4 px-4 py-10 text-sm leading-6 text-foreground">
+      <p>
+        <Link href="/" className="font-medium text-accent hover:underline">
+          Back to QUITIN
+        </Link>
+      </p>
       <h1 className="text-2xl font-semibold">Privacy policy</h1>
       <p className="text-muted">QUITIN stores the information you give us so the site can work.</p>
       <p>

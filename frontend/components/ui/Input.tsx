@@ -1,4 +1,4 @@
-import { forwardRef } from 'react';
+import { forwardRef, useId } from 'react';
 import { cn } from '@/lib/utils';
 
 interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
@@ -11,7 +11,8 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
   { className, label, error, hint, id, type = 'text', ...props },
   ref,
 ) {
-  const inputId = id || props.name;
+  const generatedId = useId();
+  const inputId = id || props.name || generatedId;
   return (
     <div className="w-full">
       {label && (
@@ -67,7 +68,8 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function 
   { className, label, error, id, ...props },
   ref,
 ) {
-  const inputId = id || props.name;
+  const generatedId = useId();
+  const inputId = id || props.name || generatedId;
   return (
     <div className="w-full">
       {label && (
@@ -79,7 +81,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function 
         ref={ref}
         id={inputId}
         className={cn(
-          'w-full resize-none rounded-lg border bg-elevated px-3 py-2.5 text-sm text-foreground placeholder:text-subtle',
+          'wrap-anywhere w-full resize-none rounded-lg border bg-elevated px-3 py-2.5 text-sm text-foreground placeholder:text-subtle',
           'transition-colors focus:outline-none focus:ring-2 focus:ring-accent/60',
           error ? 'border-red-500/60' : 'border-border hover:border-strong',
           className,

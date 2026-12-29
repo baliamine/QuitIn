@@ -11,6 +11,7 @@ import { useToast } from '@/components/ui/Toast';
 import { useClickOutside } from '@/hooks/useClickOutside';
 import { postsService } from '@/lib/services';
 import { useAuth } from '@/hooks/useAuth';
+import { displayNameForUser, headlineForUser } from '@/lib/profileDisplay';
 import { absoluteUrl, cn, formatBytes, timeAgo } from '@/lib/utils';
 import type { Comment, Post, ReactionType, User } from '@/types';
 
@@ -133,18 +134,18 @@ function EmbeddedPost({ post }: { post: Post }) {
       <div className="flex items-center gap-2">
         <Avatar
           src={post.author.profile?.avatarUrl}
-          name={post.author.username}
+          name={displayNameForUser(post.author)}
           size="sm"
         />
         <div className="min-w-0">
-          <p className="truncate text-sm font-semibold text-foreground">{post.author.username}</p>
+          <p className="truncate text-sm font-semibold text-foreground">{displayNameForUser(post.author)}</p>
           <p className="truncate text-xs text-subtle">
-            {post.author.profile?.headline || 'QUITIN member'} · {timeAgo(post.createdAt)}
+            {headlineForUser(post.author) || `@${post.author.username}`} · {timeAgo(post.createdAt)}
           </p>
         </div>
       </div>
       {post.content && (
-        <p className="mt-2 line-clamp-4 whitespace-pre-wrap text-sm text-foreground">
+        <p className="wrap-anywhere mt-2 line-clamp-4 whitespace-pre-wrap text-sm text-foreground">
           {post.content}
         </p>
       )}
@@ -209,7 +210,7 @@ function CommentItem({
       <div className="flex gap-2">
         <Avatar
           src={comment.author.profile?.avatarUrl}
-          name={comment.author.username}
+          name={displayNameForUser(comment.author)}
           size="sm"
         />
         <div className="min-w-0 flex-1">
@@ -219,11 +220,11 @@ function CommentItem({
                 href={`/profile/${comment.author.username}`}
                 className="text-sm font-semibold text-foreground hover:underline"
               >
-                {comment.author.username}
+                {displayNameForUser(comment.author)}
               </Link>
               <span className="text-[11px] text-subtle">{timeAgo(comment.createdAt)}</span>
             </div>
-            <p className="mt-0.5 whitespace-pre-wrap text-sm text-foreground">{comment.content}</p>
+            <p className="wrap-anywhere mt-0.5 whitespace-pre-wrap text-sm text-foreground">{comment.content}</p>
           </div>
           <div className="mt-1 flex items-center gap-3 pl-2 text-xs">
             <button
@@ -546,7 +547,7 @@ export const PostCard = memo(function PostCard({
   return (
     <article
       className={cn(
-        'rounded-2xl border border-border bg-surface p-4 shadow-sm transition-colors sm:p-5',
+        'min-w-0 overflow-hidden rounded-2xl border border-border bg-surface p-4 shadow-sm transition-colors sm:p-5',
         className,
       )}
     >
@@ -558,7 +559,7 @@ export const PostCard = memo(function PostCard({
             <path d="M21 13v1a4 4 0 0 1-4 4H3" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
           <Link href={`/profile/${post.author.username}`} className="font-medium hover:underline">
-            {post.author.username}
+            {displayNameForUser(post.author)}
           </Link>{' '}
           reposted
         </p>
@@ -566,7 +567,7 @@ export const PostCard = memo(function PostCard({
 
       <div className="flex items-start gap-3">
         <Link href={`/profile/${post.author.username}`}>
-          <Avatar src={post.author.profile?.avatarUrl} name={post.author.username} />
+          <Avatar src={post.author.profile?.avatarUrl} name={displayNameForUser(post.author)} />
         </Link>
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-2">
@@ -576,11 +577,11 @@ export const PostCard = memo(function PostCard({
                   href={`/profile/${post.author.username}`}
                   className="truncate text-sm font-semibold text-foreground hover:underline"
                 >
-                  {post.author.username}
+                  {displayNameForUser(post.author)}
                 </Link>
-                {post.author.profile?.headline && (
+                {headlineForUser(post.author) && (
                   <span className="hidden truncate text-xs text-subtle sm:inline">
-                    {post.author.profile.headline}
+                    {headlineForUser(post.author)}
                   </span>
                 )}
               </div>
@@ -666,7 +667,7 @@ export const PostCard = memo(function PostCard({
           {rootPost ? (
             <>
               {content && (
-                <p className="mt-2 whitespace-pre-wrap text-sm text-foreground">{content}</p>
+                <p className="wrap-anywhere mt-2 whitespace-pre-wrap text-sm text-foreground">{content}</p>
               )}
               <EmbeddedPost post={rootPost} />
             </>
@@ -676,7 +677,7 @@ export const PostCard = memo(function PostCard({
                 <div className="mt-2">
                   <p
                     className={cn(
-                      'whitespace-pre-wrap text-sm leading-relaxed text-foreground',
+                      'wrap-anywhere whitespace-pre-wrap text-sm leading-relaxed text-foreground',
                       !expanded && isLong && 'line-clamp-6',
                     )}
                   >
@@ -755,6 +756,7 @@ export const PostCard = memo(function PostCard({
               )}
               <button
                 type="button"
+                aria-label={myReaction ? REACTIONS.find((r) => r.type === myReaction)?.label : 'Like'}
                 onMouseEnter={() => setPickerOpen(true)}
                 onClick={() => react(myReaction ?? 'LIKE')}
                 className={cn(
@@ -776,6 +778,7 @@ export const PostCard = memo(function PostCard({
 
             <button
               type="button"
+              aria-label="Comment"
               onClick={() => setCommentsOpen((open) => !open)}
               className="flex items-center gap-0.5 rounded-md px-2 py-1.5 text-xs font-medium text-muted transition-colors hover:bg-elevated hover:text-foreground"
             >
@@ -788,6 +791,7 @@ export const PostCard = memo(function PostCard({
             <div className="relative" ref={repostRef}>
               <button
                 type="button"
+                aria-label="Repost"
                 onClick={() => setRepostMenuOpen((open) => !open)}
                 className="flex items-center gap-0.5 rounded-md px-2 py-1.5 text-xs font-medium text-muted transition-colors hover:bg-elevated hover:text-foreground"
               >
@@ -826,6 +830,7 @@ export const PostCard = memo(function PostCard({
 
             <button
               type="button"
+              aria-label="Share"
               onClick={() => setShareOpen(true)}
               className="flex items-center gap-0.5 rounded-md px-2 py-1.5 text-xs font-medium text-muted transition-colors hover:bg-elevated hover:text-foreground"
             >
@@ -891,10 +896,10 @@ export const PostCard = memo(function PostCard({
                     }}
                     rows={1}
                     placeholder={replyTo ? `Reply to ${replyTo.author.username}…` : 'Write a comment…'}
-                    className="max-h-32 min-h-9 flex-1 resize-none rounded-xl border border-border bg-elevated px-3 py-2 text-sm text-foreground placeholder:text-subtle focus:outline-none focus:ring-2 focus:ring-accent/60"
+                    className="wrap-anywhere max-h-32 min-h-9 min-w-0 flex-1 resize-none rounded-xl border border-border bg-elevated px-3 py-2 text-sm text-foreground placeholder:text-subtle focus:outline-none focus:ring-2 focus:ring-accent/60"
                   />
                   <Button size="sm" onClick={submitComment} loading={commentBusy} disabled={!newComment.trim()}>
-                    Send
+                    Post comment
                   </Button>
                 </div>
               </div>

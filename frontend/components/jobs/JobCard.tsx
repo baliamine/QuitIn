@@ -94,7 +94,7 @@ export function JobCard({ job }: { job: Job }) {
             <StatusBadge kind="job" status={job.status} />
             {application && (
               <Badge className={STATUS_STYLES[application.status]}>
-                {hasApplied ? 'Applied' : 'Withdrawn'} · {APPLICATION_LABELS[application.status]}
+                {isDraft ? 'Draft' : hasApplied ? 'Applied' : 'Withdrawn'} · {APPLICATION_LABELS[application.status]}
               </Badge>
             )}
             {job._count != null && (

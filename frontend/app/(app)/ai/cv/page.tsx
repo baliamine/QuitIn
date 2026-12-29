@@ -8,6 +8,7 @@ import { buttonClasses } from '@/components/ui/Button';
 import { EmptyState, Skeleton } from '@/components/ui/Feedback';
 import { CvIllustration } from '@/components/ui/Illustrations';
 import { documentsService, recruitmentService, type CvReport } from '@/lib/services';
+import { RoleGate } from '@/components/layout/RoleGate';
 
 const MAX_CV = 5 * 1024 * 1024;
 
@@ -46,6 +47,7 @@ export default function CvAnalyzerPage() {
   }
 
   return (
+    <RoleGate role="JOBSEEKER" fallback="/jobs">
     <div className="space-y-5">
       <div className="flex flex-col gap-4 rounded-2xl border border-border bg-surface p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-4">
@@ -117,5 +119,6 @@ export default function CvAnalyzerPage() {
       {error && <EmptyState title="Analysis failed" description={error} />}
       {report && documentId && <ReportView report={report} documentId={documentId} />}
     </div>
+    </RoleGate>
   );
 }

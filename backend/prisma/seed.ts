@@ -21,6 +21,7 @@ async function main() {
       passwordHash,
       profile: {
         create: {
+          fullName: 'Ada Lovelace',
           headline: 'Full-stack Engineer',
           bio: 'I build developer tools and love TypeScript. Open source enthusiast.',
           location: 'London, UK',
@@ -70,6 +71,7 @@ async function main() {
       passwordHash,
       profile: {
         create: {
+          fullName: 'Linus Torvalds',
           headline: 'Backend Engineer',
           bio: 'Distributed systems, databases and everything in between.',
           location: 'Helsinki, FI',
@@ -89,6 +91,7 @@ async function main() {
       passwordHash,
       profile: {
         create: {
+          fullName: 'Grace Hopper',
           headline: 'CS Student & Aspiring Developer',
           bio: 'Final year computer science student. Learning React and Next.js.',
           location: 'Berlin, DE',
@@ -96,6 +99,20 @@ async function main() {
         },
       },
     },
+  });
+
+  // Keep display names in sync for databases seeded before `fullName` existed.
+  await prisma.profile.updateMany({
+    where: { user: { username: 'ada' } },
+    data: { fullName: 'Ada Lovelace' },
+  });
+  await prisma.profile.updateMany({
+    where: { user: { username: 'linus' } },
+    data: { fullName: 'Linus Torvalds' },
+  });
+  await prisma.profile.updateMany({
+    where: { user: { username: 'grace' } },
+    data: { fullName: 'Grace Hopper' },
   });
 
   const existingPosts = await prisma.post.count();

@@ -186,6 +186,8 @@ export default function JobsPage() {
   const isCompany = user?.role === 'COMPANY';
   const [tab, setTab] = useState<Tab>('browse');
   const [jobs, setJobs] = useState<Job[]>([]);
+  const [jobsTotal, setJobsTotal] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [applications, setApplications] = useState<JobApplication[]>([]);
   const [filters, setFilters] = useState({ q: '', location: '' });
   const [debouncedFilters, setDebouncedFilters] = useState(filters);
@@ -207,6 +209,13 @@ export default function JobsPage() {
   useEffect(() => {
     if (!tabs.includes(tab)) setTab('browse');
   }, [tabs, tab]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const q = params.get('q') ?? '';
+    const location = params.get('location') ?? '';
+    if (q || location) setFilters({ q, location });
+  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedFilters(filters), 350);
@@ -238,9 +247,12 @@ export default function JobsPage() {
             location: debouncedFilters.location.trim() || undefined,
             type: type || undefined,
             sort,
+            take: 20,
+            skip: 0,
           });
           if (!cancelled) {
             setJobs(res.jobs);
+            setJobsTotal(res.total);
             setApplications([]);
           }
         }
@@ -404,7 +416,7 @@ export default function JobsPage() {
           </div>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs text-subtle">
-              {loading ? t.jobs.searching : t.jobs.found(jobs.length)}
+              {loading ? t.jobs.searching : t.jobs.found(jobsTotal || jobs.length)}
             </p>
             {activeFilterCount > 0 && (
               <Button variant="ghost" size="sm" onClick={resetBrowseFilters}>
@@ -562,6 +574,34 @@ export default function JobsPage() {
           {jobs.map((job) => (
             <JobCard key={job.id} job={job} />
           ))}
+          {jobs.length < jobsTotal && (
+            <div className="flex justify-center pt-2">
+              <Button
+                variant="secondary"
+                loading={loadingMore}
+                onClick={() => {
+                  setLoadingMore(true);
+                  void jobsService
+                    .list({
+                      q: debouncedFilters.q.trim() || undefined,
+                      location: debouncedFilters.location.trim() || undefined,
+                      type: type || undefined,
+                      sort,
+                      take: 20,
+                      skip: jobs.length,
+                    })
+                    .then((res) => {
+                      setJobs((current) => [...current, ...res.jobs]);
+                      setJobsTotal(res.total);
+                    })
+                    .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Could not load more jobs'))
+                    .finally(() => setLoadingMore(false));
+                }}
+              >
+                Load more
+              </Button>
+            </div>
+          )}
         </div>
       )}
     </div>

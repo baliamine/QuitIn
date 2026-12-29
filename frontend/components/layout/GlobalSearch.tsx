@@ -6,6 +6,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { applicationsService, jobsService, postsService, usersService } from '@/lib/services';
 import { IconSearch } from '@/components/layout/icons';
 import { useLocale } from '@/components/i18n/LocaleProvider';
+import { displayNameForUser } from '@/lib/profileDisplay';
 import { cn } from '@/lib/utils';
 
 type Hit = { href: string; label: string; detail: string; group: string };
@@ -87,7 +88,7 @@ export function GlobalSearch() {
             const skills = person.profile?.skills?.map((skill) => skill.name).slice(0, 3).join(', ');
             next.push({
               href: `/profile/${person.username}`,
-              label: person.profile?.headline || `@${person.username}`,
+              label: displayNameForUser(person),
               detail: [person.role === 'COMPANY' ? 'Company' : 'Person', `@${person.username}`, person.profile?.location, skills]
                 .filter(Boolean)
                 .join(' · '),
@@ -206,7 +207,7 @@ export function GlobalSearch() {
         aria-controls="navbar-search-results"
         aria-autocomplete="list"
         aria-label="Search QUITIN"
-        placeholder={t.nav.searchPlaceholder}
+        placeholder="Search"
         autoComplete="off"
         spellCheck={false}
         onChange={(event) => {

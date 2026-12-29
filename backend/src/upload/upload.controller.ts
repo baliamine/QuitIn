@@ -14,6 +14,7 @@ import { promisify } from 'util';
 import { randomUUID } from 'crypto';
 import { uploadsDir } from '../common/paths';
 import { MediaStorage } from '../common/storage/media-storage.service';
+import { hasFileSignature } from '../common/file-signatures';
 
 // Profile picture uses a strict image policy.
 const PROFILE_IMAGE_EXT = ['.png', '.jpg', '.jpeg', '.webp'];
@@ -214,7 +215,18 @@ export class UploadController {
     const isImage = IMAGE_EXT.includes(ext) && file.mimetype.startsWith('image/');
 
     if (isImage && file.size > IMAGE_MAX) {
+      await removeFile(file.path);
       throw new BadRequestException('Images must be 10 MB or smaller');
+    }
+
+    try {
+      const header = await readFileAsync(file.path).then((buffer) => buffer.subarray(0, 16));
+      if (!hasFileSignature(header, ext)) {
+        throw new Error('Invalid file signature');
+      }
+    } catch {
+      await removeFile(file.path);
+      throw new BadRequestException('This file does not match its declared type');
     }
 
     await this.keep(file.path, 'files', file.filename);

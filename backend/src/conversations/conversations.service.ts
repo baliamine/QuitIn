@@ -18,7 +18,8 @@ const PARTICIPANT_SELECT = {
     id: true,
     username: true,
     lastActiveAt: true,
-    profile: { select: { avatarUrl: true, headline: true, visibility: true } },
+    role: true,
+    profile: { select: { avatarUrl: true, fullName: true, headline: true, company: true, visibility: true } },
   },
 } satisfies Prisma.UserArgs;
 
@@ -72,9 +73,7 @@ export class ConversationsService {
           ? {
               participants: {
                 some: {
-                  userId: currentUserId,
-                  deletedAt: null,
-                  archivedAt: opts.archived ? { not: null } : null,
+                  userId: { not: currentUserId },
                   user: { username: { contains: q, mode: 'insensitive' } },
                 },
               },
@@ -280,7 +279,7 @@ export class ConversationsService {
         conversationId_userId: { conversationId, userId: currentUserId },
       },
     });
-    if (!participant) {
+    if (!participant || participant.deletedAt) {
       throw new ForbiddenException('You are not a participant of this conversation');
     }
     return participant;
@@ -574,35 +573,40 @@ export class ConversationsService {
   }
 
   /**
-   * Permanently delete the shared conversation for every participant.
-   * Database cascades remove participants, messages, attachments and reactions;
-   * polymorphic notifications are cleaned up explicitly.
+   * Hide the conversation for the current user only. The other participant
+   * keeps the thread. The row is removed only after every participant has left.
    */
   async deleteConversation(currentUserId: string, conversationId: string) {
     await this.assertParticipant(currentUserId, conversationId);
-    const messages = await this.prisma.message.findMany({
-      where: { conversationId },
-      select: { id: true },
-    });
-    const calls = await this.prisma.call.findMany({
-      where: { conversationId },
-      select: { id: true },
-    });
-    const messageIds = messages.map((message) => message.id);
-
-    await this.prisma.conversation.delete({ where: { id: conversationId } });
-
-    const removalOr: Prisma.NotificationWhereInput[] = [{ entityId: conversationId }];
-    if (messageIds.length) removalOr.push({ entityId: { in: messageIds } });
-    const callIds = calls.map((call) => call.id);
-    if (callIds.length) removalOr.push({ entityId: { in: callIds } });
-
-    await this.notifications.removeWhere({
-      type: { in: ['MESSAGE', 'CALL'] },
-      OR: removalOr,
+    await this.prisma.conversationParticipant.update({
+      where: { conversationId_userId: { conversationId, userId: currentUserId } },
+      data: { deletedAt: new Date() },
     });
 
-    // Conversation deletion no longer blocks creating a fresh thread.
+    const remaining = await this.prisma.conversationParticipant.count({
+      where: { conversationId, deletedAt: null },
+    });
+    if (remaining === 0) {
+      const messages = await this.prisma.message.findMany({
+        where: { conversationId },
+        select: { id: true },
+      });
+      const calls = await this.prisma.call.findMany({
+        where: { conversationId },
+        select: { id: true },
+      });
+      const messageIds = messages.map((message) => message.id);
+      await this.prisma.conversation.delete({ where: { id: conversationId } });
+      const removalOr: Prisma.NotificationWhereInput[] = [{ entityId: conversationId }];
+      if (messageIds.length) removalOr.push({ entityId: { in: messageIds } });
+      const callIds = calls.map((call) => call.id);
+      if (callIds.length) removalOr.push({ entityId: { in: callIds } });
+      await this.notifications.removeWhere({
+        type: { in: ['MESSAGE', 'CALL'] },
+        OR: removalOr,
+      });
+    }
+
     return { success: true };
   }
 

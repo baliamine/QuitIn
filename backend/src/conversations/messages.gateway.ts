@@ -343,16 +343,21 @@ export class MessagesGateway implements OnGatewayConnection, OnGatewayDisconnect
   }
 
   @SubscribeMessage('typing:stop')
-  handleTypingStop(
+  async handleTypingStop(
     @ConnectedSocket() client: AuthSocket,
     @MessageBody() body: { conversationId: string },
   ) {
     if (!client.userId || !body?.conversationId) return { ok: false };
-    client.to(`conversation:${body.conversationId}`).emit('typing:stop', {
-      conversationId: body.conversationId,
-      userId: client.userId,
-    });
-    return { ok: true };
+    try {
+      await this.conversations.assertParticipant(client.userId, body.conversationId);
+      client.to(`conversation:${body.conversationId}`).emit('typing:stop', {
+        conversationId: body.conversationId,
+        userId: client.userId,
+      });
+      return { ok: true };
+    } catch {
+      return { ok: false };
+    }
   }
 
   // ---- Calls --------------------------------------------------------------
@@ -428,7 +433,7 @@ export class MessagesGateway implements OnGatewayConnection, OnGatewayDisconnect
   ) {
     if (!client.userId || !body?.callId || !body?.toUserId) return { ok: false };
     try {
-      const call = await this.calls.getCall(body.callId);
+      const call = await this.calls.getCall(body.callId, client.userId);
       const participants = [call.callerId, call.calleeId];
       if (!participants.includes(client.userId) || !participants.includes(body.toUserId)) {
         return { ok: false, error: 'not a participant' };
@@ -485,17 +490,22 @@ export class MessagesGateway implements OnGatewayConnection, OnGatewayDisconnect
   }
 
   @SubscribeMessage('meeting:signal')
-  handleMeetingSignal(
+  async handleMeetingSignal(
     @ConnectedSocket() client: AuthSocket,
     @MessageBody() body: { roomCode: string; signal: unknown },
   ) {
     if (!client.userId || !body?.roomCode) return { ok: false };
-    client.to(`meeting:${body.roomCode}`).emit('meeting:signal', {
-      fromUserId: client.userId,
-      username: client.username,
-      signal: body.signal,
-    });
-    return { ok: true };
+    try {
+      await this.calls.getMeeting(client.userId, body.roomCode);
+      client.to(`meeting:${body.roomCode}`).emit('meeting:signal', {
+        fromUserId: client.userId,
+        username: client.username,
+        signal: body.signal,
+      });
+      return { ok: true };
+    } catch {
+      return { ok: false };
+    }
   }
 
   @SubscribeMessage('meeting:end')

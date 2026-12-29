@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { ConversationsService } from './conversations.service';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { pageParams } from '../common/pagination';
 import {
   CreateConversationDto,
   EditMessageDto,
@@ -71,13 +72,8 @@ export class ConversationsController {
     @Query('skip') skip?: string,
     @Query('q') q?: string,
   ) {
-    return this.conversations.listMessages(
-      userId,
-      id,
-      take ? Number(take) : undefined,
-      skip ? Number(skip) : undefined,
-      q,
-    );
+    const page = pageParams(take, skip, 50);
+    return this.conversations.listMessages(userId, id, page.take, page.skip, q);
   }
 
   @Post(':id/messages')

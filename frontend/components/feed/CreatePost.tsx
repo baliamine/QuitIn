@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/Toast';
 import { postsService, uploadService } from '@/lib/services';
 import { useAuth } from '@/hooks/useAuth';
+import { displayNameForUser } from '@/lib/profileDisplay';
 import { cn, formatBytes } from '@/lib/utils';
 import type { Attachment, Post, PostVisibility } from '@/types';
 
@@ -110,7 +111,7 @@ export function CreatePost({ onCreated }: { onCreated?: (post: Post) => void }) 
   return (
     <section className="rounded-2xl border border-border bg-surface p-4 shadow-sm sm:p-5">
       <div className="flex gap-3">
-        <Avatar src={user.profile?.avatarUrl} name={user.username} />
+        <Avatar src={user.profile?.avatarUrl} name={displayNameForUser(user)} />
         <div className="min-w-0 flex-1">
           <textarea
             ref={textareaRef}
@@ -125,11 +126,11 @@ export function CreatePost({ onCreated }: { onCreated?: (post: Post) => void }) 
                 if (!content && attachments.length === 0) setFocused(false);
               }, 150);
             }}
-            rows={expanded ? 3 : 1}
+            rows={expanded ? 3 : 2}
             maxLength={5000}
             placeholder="Share an update, a project or an idea…"
             className={cn(
-              'w-full resize-none rounded-xl border border-transparent bg-elevated px-3 py-2.5 text-sm text-foreground placeholder:text-subtle',
+              'wrap-anywhere w-full resize-none rounded-xl border border-transparent bg-elevated px-3 py-2.5 text-sm text-foreground placeholder:text-subtle',
               'transition-colors focus:border-border focus:outline-none focus:ring-2 focus:ring-accent/40',
             )}
           />
@@ -185,7 +186,7 @@ export function CreatePost({ onCreated }: { onCreated?: (post: Post) => void }) 
                 <input
                   ref={documentInput}
                   type="file"
-                  accept=".pdf,.doc,.docx,.txt,.md,.csv,.ppt,.pptx,.xls,.xlsx,.zip"
+                  accept=".pdf,.doc,.docx,.txt,.md,.csv,.ppt,.pptx,.xls,.xlsx"
                   multiple
                   hidden
                   onChange={(event) => uploadFiles(event.target.files, 'document')}

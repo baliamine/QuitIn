@@ -18,6 +18,7 @@ interface OAuthProfile {
   provider: OAuthProvider;
   providerAccountId: string;
   email: string;
+  emailVerified?: boolean;
   name: string;
   avatarUrl?: string | null;
 }
@@ -137,12 +138,14 @@ export class OAuthService {
       const info = (await infoRes.json()) as {
         sub: string;
         email?: string;
+        email_verified?: boolean;
         name?: string;
         picture?: string;
       };
       return {
         providerAccountId: info.sub,
         email: info.email ?? '',
+        emailVerified: info.email_verified === true,
         name: info.name ?? info.email?.split('@')[0] ?? 'QUITIN member',
         avatarUrl: info.picture ?? null,
       };
@@ -199,6 +202,8 @@ export class OAuthService {
     return {
       providerAccountId: info.id,
       email: info.email ?? '',
+      // Facebook only returns an email after the user grants it; treat that as verified.
+      emailVerified: Boolean(info.email),
       name: info.name ?? 'QUITIN member',
       avatarUrl,
     };
@@ -266,6 +271,11 @@ export class OAuthService {
 
     const existingUser = await this.prisma.user.findUnique({ where: { email } });
     if (existingUser) {
+      if (!profile.emailVerified || !existingUser.emailVerifiedAt) {
+        throw new BadRequestException(
+          'An account with this email already exists. Log in with your password, then connect this provider from Settings.',
+        );
+      }
       await this.prisma.oAuthAccount.create({
         data: {
           userId: existingUser.id,
@@ -273,13 +283,11 @@ export class OAuthService {
           providerAccountId: profile.providerAccountId,
         },
       });
-      if (!existingUser.emailVerifiedAt) {
-        await this.prisma.user.update({
-          where: { id: existingUser.id },
-          data: { emailVerifiedAt: new Date() },
-        });
-      }
       return existingUser;
+    }
+
+    if (!profile.emailVerified) {
+      throw new BadRequestException('Your provider did not confirm this email address.');
     }
 
     const username = await this.uniqueUsername(email, profile.name);
@@ -291,7 +299,7 @@ export class OAuthService {
         emailVerifiedAt: new Date(),
         profile: {
           create: {
-            headline: profile.name,
+            fullName: profile.name,
             avatarUrl: profile.avatarUrl ?? null,
           },
         },

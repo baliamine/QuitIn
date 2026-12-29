@@ -78,12 +78,12 @@ export default function LandingPage() {
   return (
     <div className="min-h-screen bg-background text-foreground">
       <header className="sticky top-0 z-20 border-b border-border bg-background/90 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-6">
-          <Link href="/" className="flex items-center gap-2 text-xl font-bold tracking-tight text-foreground">
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--lavender-bg)] text-sm text-[var(--lavender-fg)]">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-2 px-4 sm:px-6">
+          <Link href="/" className="flex min-w-0 items-center gap-2 text-xl font-bold tracking-tight text-foreground">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--lavender-bg)] text-sm text-[var(--lavender-fg)]">
               Q
             </span>
-            QUITIN
+            <span className="hidden min-[360px]:inline">QUITIN</span>
           </Link>
           <nav className="hidden items-center gap-6 text-sm text-muted md:flex">
             <a href="#paths" className="hover:text-foreground">
@@ -96,12 +96,12 @@ export default function LandingPage() {
               Product
             </a>
           </nav>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
             <ThemeToggle />
-            <Link href="/login" className={buttonClasses('ghost', 'sm')}>
+            <Link href="/login" className={buttonClasses('ghost', 'sm', 'whitespace-nowrap px-2 sm:px-3')}>
               Log in
             </Link>
-            <Link href="/register" className={buttonClasses('primary', 'sm')}>
+            <Link href="/register" className={buttonClasses('primary', 'sm', 'whitespace-nowrap px-2 sm:px-3')}>
               Get started
             </Link>
           </div>

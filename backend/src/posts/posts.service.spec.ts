@@ -54,7 +54,12 @@ describe('PostsService', () => {
 
   describe('react', () => {
     it('creates a reaction and notifies the author when none exists', async () => {
-      prisma.post.findUnique.mockResolvedValue({ id: 'p1', authorId: 'author1' });
+      prisma.post.findUnique.mockResolvedValue({
+        id: 'p1',
+        authorId: 'author1',
+        visibility: 'PUBLIC',
+        author: { id: 'author1', profile: { visibility: 'PUBLIC' } },
+      });
       prisma.like.findUnique.mockResolvedValue(null);
       prisma.like.create.mockResolvedValue({ id: 'l1' });
       prisma.like.groupBy.mockResolvedValue([{ type: 'LIKE', _count: { _all: 1 } }]);
@@ -76,7 +81,12 @@ describe('PostsService', () => {
     });
 
     it('removes the reaction when the same type is selected again', async () => {
-      prisma.post.findUnique.mockResolvedValue({ id: 'p1', authorId: 'author1' });
+      prisma.post.findUnique.mockResolvedValue({
+        id: 'p1',
+        authorId: 'author1',
+        visibility: 'PUBLIC',
+        author: { id: 'author1', profile: { visibility: 'PUBLIC' } },
+      });
       prisma.like.findUnique.mockResolvedValue({ id: 'l1', type: 'LIKE' });
 
       const result = await service.react('user1', 'p1', { type: 'LIKE' });

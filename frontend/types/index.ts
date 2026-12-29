@@ -92,6 +92,7 @@ export interface Attachment {
 export interface Profile {
   id?: string;
   avatarUrl: string | null;
+  fullName?: string | null;
   headline: string | null;
   bio: string | null;
   location: string | null;
@@ -100,7 +101,6 @@ export interface Profile {
   industry?: string | null;
   companySize?: string | null;
   foundedYear?: string | null;
-  coverUrl?: string | null;
   culture?: string | null;
   benefits?: string | null;
   contactEmail?: string | null;
@@ -144,6 +144,7 @@ export interface User {
   role?: UserRole;
   name?: string;
   emailVerifiedAt?: string | null;
+  hasPassword?: boolean;
   lastActiveAt?: string | null;
   createdAt?: string;
   profile: Profile | null;
@@ -165,12 +166,15 @@ export interface User {
 export interface PostAuthor {
   id: string;
   username: string;
+  role?: UserRole;
   lastActiveAt?: string | null;
   isFollowing?: boolean;
   isRequested?: boolean;
   profile: {
     avatarUrl: string | null;
+    fullName?: string | null;
     headline: string | null;
+    company?: string | null;
     visibility?: ProfileVisibility;
   } | null;
 }

@@ -25,6 +25,22 @@ interface RequestOptions {
 
 const inflightGets = new Map<string, Promise<unknown>>();
 
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setUnauthorizedHandler(handler: (() => void) | null) {
+  unauthorizedHandler = handler;
+}
+
+const AUTH_PUBLIC_PATHS = [
+  '/auth/login',
+  '/auth/register',
+  '/auth/me',
+  '/auth/forgot-password',
+  '/auth/reset-password',
+  '/auth/verify-email',
+  '/auth/change-email/confirm',
+];
+
 function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const method = options.method ?? 'GET';
   if (method !== 'GET') return perform<T>(path, options);
@@ -76,10 +92,17 @@ async function perform<T>(path: string, options: RequestOptions = {}): Promise<T
           ? (data as any).message.join(', ')
           : String((data as any).message)
         : null) || `Request failed with status ${res.status}`;
+    if (res.status === 401 && unauthorizedHandler && !AUTH_PUBLIC_PATHS.includes(pathOnly(path))) {
+      unauthorizedHandler();
+    }
     throw new ApiError(message, res.status, data);
   }
 
   return data as T;
+}
+
+function pathOnly(path: string) {
+  return path.split('?')[0];
 }
 
 async function streamPost(

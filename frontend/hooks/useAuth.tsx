@@ -12,7 +12,9 @@ import {
 } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { authService } from '@/lib/services';
+import { setUnauthorizedHandler } from '@/lib/api';
 import { disconnectSocket } from '@/lib/socket';
+import { safeRedirectPath } from '@/lib/safeRedirect';
 import { PROFILE_UPDATED_EVENT } from '@/lib/profileEvents';
 import type { User } from '@/types';
 
@@ -40,11 +42,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const router = useRouter();
   const pathname = usePathname();
-  // Public auth pages don't need a session check; an unauthenticated /auth/me
-  // would only produce a noisy 401 in the browser console.
-  const isAuthPage = ['/login', '/register', '/forgot-password', '/reset-password', '/verify-email'].includes(
-    pathname,
-  );
 
   const refresh = useCallback(async () => {
     try {
@@ -58,12 +55,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (isAuthPage) {
-      setLoading(false);
-      return;
-    }
     void refresh();
-  }, [refresh, isAuthPage]);
+  }, [refresh]);
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      disconnectSocket();
+      setUser(null);
+      const redirect = safeRedirectPath(`${pathname}${typeof window !== 'undefined' ? window.location.search : ''}`);
+      router.replace(`/login?redirect=${encodeURIComponent(redirect)}`);
+    });
+    return () => setUnauthorizedHandler(null);
+  }, [pathname, router]);
 
   // Keep global auth user in sync with profile image/profile updates dispatched
   // by any editing component, without polling.
@@ -93,13 +96,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const logout = useCallback(async () => {
-    try {
-      await authService.logout();
-    } finally {
-      disconnectSocket();
-      setUser(null);
-      router.push('/login');
-    }
+    await authService.logout();
+    disconnectSocket();
+    setUser(null);
+    router.push('/login');
   }, [router]);
 
   const value = useMemo(

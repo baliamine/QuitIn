@@ -69,10 +69,12 @@ export function RegisterForm() {
   function validate() {
     const next: Partial<Record<keyof FormState, string>> = {};
     if (form.name.trim().length < 2) next.name = 'Please enter your name';
+    else if (form.name.trim().length > 60) next.name = 'Name must be 60 characters or fewer';
     if (!/^\S+@\S+\.\S+$/.test(form.email)) next.email = 'Enter a valid email';
     if (!/^[a-zA-Z0-9_]{3,30}$/.test(form.username))
       next.username = '3–30 letters, numbers or underscores';
     if (form.password.length < 8) next.password = 'At least 8 characters';
+    else if (form.password.length > 72) next.password = 'Password must be 72 characters or fewer';
     if (form.confirmPassword !== form.password) next.confirmPassword = 'Passwords do not match';
     setErrors(next);
     return Object.keys(next).length === 0;

@@ -20,9 +20,13 @@ test.describe('Authentication flow (full stack)', () => {
     await page.getByLabel('Password', { exact: true }).fill('Password123!');
     await page.getByLabel('Confirm password').fill('Password123!');
     await page.getByRole('button', { name: 'Create account' }).click();
+    if (await page.getByText(/too many requests/i).isVisible().catch(() => false)) {
+      await page.waitForTimeout(61_000);
+      await page.getByRole('button', { name: 'Create account' }).click();
+    }
 
     await expect(page).toHaveURL(/\/feed$/, { timeout: 15_000 });
-    await expect(page.getByText('QUITIN', { exact: true }).first()).toBeVisible();
+    await expect(page.getByPlaceholder('Share an update, a project or an idea…')).toBeVisible();
 
     // Log out from the settings section only.
     await page.goto('/settings?tab=security');

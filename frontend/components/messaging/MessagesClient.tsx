@@ -20,6 +20,7 @@ import {
   TrashIcon,
 } from '@/components/ui/ActionMenu';
 import { useLocale } from '@/components/i18n/LocaleProvider';
+import { displayNameForUser, headlineForUser } from '@/lib/profileDisplay';
 import { useCall } from '@/components/calls/CallProvider';
 import { SwipeActions, SwipeToReply } from '@/components/messaging/SwipeRow';
 import { smartReplies } from '@/components/messaging/smartReplies';
@@ -244,7 +245,7 @@ export function MessagesClient() {
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const typingTimeout = useRef<number | null>(null);
   const typingActive = useRef(false);
-  const handledDeepLink = useRef(false);
+  const handledDeepLink = useRef<string | null>(null);
 
   const activeConversation = useMemo(
     () => conversations.find((c) => c.id === activeId) ?? null,
@@ -312,11 +313,11 @@ export function MessagesClient() {
 
   // Deep links: ?to=username / ?with=username / ?c=conversationId
   useEffect(() => {
-    if (handledDeepLink.current) return;
     const username = searchParams.get('to') || searchParams.get('with');
     const conversationId = searchParams.get('c');
-    if (!username && !conversationId) return;
-    handledDeepLink.current = true;
+    const key = conversationId || username;
+    if (!key || handledDeepLink.current === key) return;
+    handledDeepLink.current = key;
     void (async () => {
       try {
         if (conversationId) {
@@ -1025,7 +1026,7 @@ export function MessagesClient() {
                 ←
               </button>
               <span className="relative">
-                <Avatar src={other?.profile?.avatarUrl} name={other?.username ?? 'User'} size="sm" />
+                <Avatar src={other?.profile?.avatarUrl} name={other ? displayNameForUser(other) : 'User'} size="sm" />
                 <PresenceDot online={isOnline} />
               </span>
               <div className="min-w-0 flex-1">
@@ -1033,7 +1034,7 @@ export function MessagesClient() {
                   href={other ? `/profile/${other.username}` : '#'}
                   className="block truncate text-sm font-semibold text-foreground hover:underline"
                 >
-                  {other?.username ?? 'Unknown'}
+                  {other ? displayNameForUser(other) : 'Unknown'}
                 </Link>
                 <p className="truncate text-[11px] text-subtle">
                   {typingName ? (
@@ -1041,7 +1042,7 @@ export function MessagesClient() {
                   ) : isOnline ? (
                     <span className="text-emerald-500">{m.online}</span>
                   ) : (
-                    other?.profile?.headline || m.offline
+                    headlineForUser(other) || m.offline
                   )}
                 </p>
               </div>
@@ -1505,7 +1506,7 @@ export function MessagesClient() {
                   type="file"
                   multiple
                   hidden
-                  accept="image/*,.pdf,.doc,.docx,.txt,.md,.csv,.ppt,.pptx,.xls,.xlsx,.zip"
+                  accept="image/*,.pdf,.doc,.docx,.txt,.md,.csv,.ppt,.pptx,.xls,.xlsx"
                   onChange={(event) => void uploadFiles(event.target.files)}
                 />
                 <button
@@ -1599,14 +1600,15 @@ export function MessagesClient() {
                   onClick={() => void startConversation(person.username)}
                   className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left hover:bg-elevated"
                 >
-                  <Avatar src={person.profile?.avatarUrl} name={person.username} size="sm" />
+                  <Avatar src={person.profile?.avatarUrl} name={displayNameForUser(person)} size="sm" />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium text-foreground">
-                      {person.username}
+                      {displayNameForUser(person)}
                     </span>
-                    {person.profile?.headline && (
+                    <span className="block truncate text-xs text-subtle">@{person.username}</span>
+                    {headlineForUser(person) && (
                       <span className="block truncate text-xs text-subtle">
-                        {person.profile.headline}
+                        {headlineForUser(person)}
                       </span>
                     )}
                   </span>

@@ -24,6 +24,11 @@ export class UpdateProfileDto {
   @IsOptional()
   @IsString()
   @MaxLength(120)
+  fullName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
   headline?: string;
 
   @IsOptional()
@@ -55,11 +60,6 @@ export class UpdateProfileDto {
   @IsString()
   @MaxLength(20)
   foundedYear?: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(500)
-  coverUrl?: string | null;
 
   @IsOptional()
   @IsString()
@@ -158,9 +158,13 @@ export class EducationDto {
 }
 
 export class DeleteAccountDto {
+  @IsOptional()
   @IsString()
-  @MinLength(1)
-  password: string;
+  password?: string;
+
+  @IsOptional()
+  @IsString()
+  confirmUsername?: string;
 }
 
 export class ReportUserDto {

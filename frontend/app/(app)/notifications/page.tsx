@@ -9,6 +9,7 @@ import { EmptyState, Skeleton } from '@/components/ui/Feedback';
 import { useToast } from '@/components/ui/Toast';
 import { notificationsService, usersService } from '@/lib/services';
 import { getSocket } from '@/lib/socket';
+import { displayNameForUser } from '@/lib/profileDisplay';
 import { cn, formatDay, timeAgo } from '@/lib/utils';
 import type { FollowRequest, Notification, NotificationType } from '@/types';
 
@@ -61,6 +62,7 @@ export default function NotificationsPage() {
   const [loading, setLoading] = useState(true);
   const [busyRequestId, setBusyRequestId] = useState<string | null>(null);
   const [filter, setFilter] = useState<(typeof FILTERS)[number]['id']>('all');
+  const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -70,6 +72,9 @@ export default function NotificationsPage() {
       ]);
       setNotifications(items);
       setFollowRequests(requests.requests);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not load notifications');
     } finally {
       setLoading(false);
     }
@@ -240,6 +245,16 @@ export default function NotificationsPage() {
             </div>
           ))}
         </div>
+      ) : error ? (
+        <EmptyState
+          title="Could not load notifications"
+          description={error}
+          action={
+            <button type="button" className="text-sm font-medium text-accent hover:underline" onClick={() => void load()}>
+              Try again
+            </button>
+          }
+        />
       ) : notifications.length === 0 ? (
         <EmptyState
           title="No notifications yet"
@@ -284,13 +299,13 @@ export default function NotificationsPage() {
                         {notification.actor && (
                           <Avatar
                             src={notification.actor.profile?.avatarUrl}
-                            name={notification.actor.profile?.headline || notification.actor.username}
+                            name={displayNameForUser(notification.actor)}
                             size="sm"
                           />
                         )}
                         <p className="text-sm text-foreground">
                           {notification.actor && (
-                            <span className="font-semibold">@{notification.actor.username} </span>
+                            <span className="font-semibold">{displayNameForUser(notification.actor)} </span>
                           )}
                           {notification.message}
                         </p>
@@ -355,6 +370,7 @@ function destination(notification: Notification) {
   ) {
     return `/post/${notification.entityId}`;
   }
+  if (notification.type === 'WELCOME') return '/settings';
   if (!notification.actor) return '/feed';
   if (
     notification.type === 'MESSAGE' ||

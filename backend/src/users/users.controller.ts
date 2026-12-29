@@ -101,7 +101,7 @@ export class UsersController {
 
   @Delete('me')
   deleteAccount(@CurrentUser('id') userId: string, @Body() dto: DeleteAccountDto) {
-    return this.users.deleteAccount(userId, dto.password);
+    return this.users.deleteAccount(userId, dto.password, dto.confirmUsername);
   }
 
   @Get(':username/followers')

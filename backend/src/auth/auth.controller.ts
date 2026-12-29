@@ -43,7 +43,7 @@ export class AuthController {
   @Post('register')
   async register(@Body() dto: RegisterDto, @Res({ passthrough: true }) res: Response) {
     const { user, emailVerificationSent } = await this.auth.register(dto);
-    const token = this.auth.signToken({
+    const token = await this.auth.signToken({
       id: user.id,
       email: user.email,
       username: user.username,
@@ -58,7 +58,7 @@ export class AuthController {
   @Post('login')
   async login(@Body() dto: LoginDto, @Res({ passthrough: true }) res: Response) {
     const user = await this.auth.authenticate(dto);
-    const token = this.auth.signToken({
+    const token = await this.auth.signToken({
       id: user.id,
       email: user.email,
       username: user.username,
@@ -69,14 +69,24 @@ export class AuthController {
 
   @HttpCode(200)
   @Post('logout')
-  logout(@Res({ passthrough: true }) res: Response) {
-    res.clearCookie(this.auth.cookieName, { path: '/' });
+  async logout(
+    @CurrentUser('id') userId: string,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    await this.auth.logout(userId);
+    const options = this.auth.getCookieOptions(false);
+    res.clearCookie(this.auth.cookieName, {
+      httpOnly: options.httpOnly,
+      secure: options.secure,
+      sameSite: options.sameSite,
+      path: options.path,
+    });
     return { success: true };
   }
 
   @Get('socket-token')
-  socketToken(@CurrentUser() user: AuthUser) {
-    return { token: this.auth.signSocketToken(user) };
+  async socketToken(@CurrentUser() user: AuthUser) {
+    return { token: await this.auth.signSocketToken(user) };
   }
 
   @Public()
@@ -122,11 +132,23 @@ export class AuthController {
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @HttpCode(200)
   @Post('change-password')
-  changePassword(@CurrentUser('id') userId: string, @Body() dto: ChangePasswordDto) {
+  async changePassword(
+    @CurrentUser('id') userId: string,
+    @Body() dto: ChangePasswordDto,
+    @Res({ passthrough: true }) res: Response,
+  ) {
     if (dto.newPassword !== dto.confirmPassword) {
       throw new BadRequestException('Passwords do not match');
     }
-    return this.auth.changePassword(userId, dto.currentPassword, dto.newPassword);
+    const result = await this.auth.changePassword(userId, dto.currentPassword, dto.newPassword);
+    const user = await this.auth.getMe(userId);
+    const token = await this.auth.signToken({
+      id: user.id,
+      email: user.email,
+      username: user.username,
+    });
+    res.cookie(this.auth.cookieName, token, this.auth.getCookieOptions(true));
+    return result;
   }
 
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
@@ -152,7 +174,7 @@ export class AuthController {
     const result = await this.auth.confirmEmailChange(dto.token);
     if (userId) {
       const user = await this.auth.getMe(userId);
-      const token = this.auth.signToken({
+      const token = await this.auth.signToken({
         id: user.id,
         email: user.email,
         username: user.username,
@@ -220,7 +242,7 @@ export class AuthController {
 
     try {
       const user = await this.oauth.loginWithCode(provider, code);
-      const token = this.auth.signToken({
+      const token = await this.auth.signToken({
         id: user.id,
         email: user.email,
         username: user.username,

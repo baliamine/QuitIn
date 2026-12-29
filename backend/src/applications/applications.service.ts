@@ -645,11 +645,7 @@ export class ApplicationsService {
   }
 
   async get(userId: string, applicationId: string) {
-    let application = await this.load(userId, applicationId);
-    if (application.job.companyId === userId && application.status === ApplicationStatus.PENDING) {
-      await this.transition(userId, applicationId, ApplicationStatus.REVIEWED);
-      application = await this.load(userId, applicationId);
-    }
+    const application = await this.load(userId, applicationId);
     const role = application.applicantId === userId ? 'candidate' : 'company';
     const presented = this.present(application, role);
     if (application.conversation?.id) {
@@ -915,8 +911,16 @@ export class ApplicationsService {
       rating: role === 'company' ? application.rating : null,
       createdAt: application.createdAt,
       updatedAt: application.updatedAt,
-      job: application.job,
-      applicant: role === 'company' ? application.applicant : undefined,
+      job: {
+        ...application.job,
+        company: application.job.company
+          ? { ...application.job.company, email: undefined }
+          : application.job.company,
+      },
+      applicant:
+        role === 'company' && application.applicant
+          ? { ...application.applicant, email: undefined }
+          : undefined,
       documents: application.documents,
       screeningAnswers: application.screeningAnswers,
       interviews: application.interviews,

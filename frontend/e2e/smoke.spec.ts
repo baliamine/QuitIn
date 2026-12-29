@@ -8,7 +8,7 @@ import { test, expect } from '@playwright/test';
 test.describe('Landing page', () => {
   test('shows QUITIN branding and auth entry points', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByText('QUITIN', { exact: true }).first()).toBeVisible();
+    await expect(page.getByRole('link', { name: /QUITIN/ }).first()).toBeVisible();
     await expect(page.getByRole('link', { name: 'Log in' }).first()).toBeVisible();
     // The CTA appears in both the navbar and the hero, so use the first match.
     await expect(page.getByRole('link', { name: 'Get started' }).first()).toBeVisible();

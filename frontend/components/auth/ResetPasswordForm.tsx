@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
@@ -19,6 +20,10 @@ export function ResetPasswordForm() {
 
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
+    if (!token) {
+      setError('This reset link is missing or invalid. Request a new one.');
+      return;
+    }
     if (password.length < 8) {
       setError('Use at least 8 characters for the new password');
       return;
@@ -38,6 +43,22 @@ export function ResetPasswordForm() {
     } finally {
       setSubmitting(false);
     }
+  }
+
+  if (!token) {
+    return (
+      <div className="space-y-4">
+        <div role="alert" className="alert-error rounded-lg px-3 py-2 text-sm">
+          This reset link is missing or invalid. Request a new one.
+        </div>
+        <Link
+          href="/forgot-password"
+          className="flex h-11 w-full items-center justify-center rounded-lg bg-accent text-sm font-semibold text-accent-foreground hover:bg-accent-hover"
+        >
+          Request a new reset link
+        </Link>
+      </div>
+    );
   }
 
   return (

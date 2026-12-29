@@ -55,6 +55,7 @@ export function ApplyWizard({ jobId }: { jobId: string }) {
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const ready = useRef(false);
+  const dirty = useRef(false);
 
   const questions = job?.screeningQuestions ?? [];
   const steps = useMemo(() => {
@@ -79,11 +80,18 @@ export function ApplyWizard({ jobId }: { jobId: string }) {
         setStep(full.currentStep ?? 0);
         const cvDoc = full.documents?.find((document) => document.kind === 'CV');
         if (cvDoc) setCv({ id: cvDoc.id, name: cvDoc.name });
+        else {
+          const latest = await documentsService.latestCv().catch(() => null);
+          if (latest) setCv({ id: latest.id, name: latest.name });
+        }
         const nextAnswers: Record<string, string> = {};
         for (const answer of full.screeningAnswers ?? []) nextAnswers[answer.questionId] = answer.answer;
         setAnswers(nextAnswers);
       } else if (existing) {
         setDraft({ id: existing.id, status: existing.status, coverLetter: null });
+      } else {
+        const latest = await documentsService.latestCv().catch(() => null);
+        if (latest) setCv({ id: latest.id, name: latest.name });
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not open this application');
@@ -98,7 +106,7 @@ export function ApplyWizard({ jobId }: { jobId: string }) {
   }, [load]);
 
   useEffect(() => {
-    if (!ready.current || !job || user?.role === 'COMPANY') return;
+    if (!ready.current || !dirty.current || !job || user?.role === 'COMPANY') return;
     if (draft && draft.status !== 'DRAFT' && draft.status !== 'WITHDRAWN') return;
     const timer = window.setTimeout(() => {
       void (async () => {
@@ -139,6 +147,7 @@ export function ApplyWizard({ jobId }: { jobId: string }) {
     }
     try {
       const uploaded = await documentsService.cv(file);
+      dirty.current = true;
       setCv({ id: uploaded.id, name: uploaded.name });
       toast.success('CV uploaded');
     } catch (err) {
@@ -147,6 +156,7 @@ export function ApplyWizard({ jobId }: { jobId: string }) {
   }
 
   function applyTemplate(body: string) {
+    dirty.current = true;
     setLetter((current) => (current.trim() ? `${current.trim()}\n\n${body}` : body));
   }
 
@@ -307,7 +317,7 @@ export function ApplyWizard({ jobId }: { jobId: string }) {
             {cv && (
               <div className="flex items-center justify-between gap-3 rounded-xl bg-[var(--mint-bg)] px-3 py-2 text-sm text-[var(--mint-fg)]">
                 <span>Attached: {cv.name}</span>
-                <button type="button" className="text-xs underline" onClick={() => setCv(null)}>
+                <button type="button" className="text-xs underline" onClick={() => { dirty.current = true; setCv(null); }}>
                   Remove
                 </button>
               </div>
@@ -332,7 +342,13 @@ export function ApplyWizard({ jobId }: { jobId: string }) {
                 </Button>
               ))}
             </div>
-            <CoverLetterEditor value={letter} onChange={setLetter} />
+            <CoverLetterEditor
+              value={letter}
+              onChange={(value) => {
+                dirty.current = true;
+                setLetter(value);
+              }}
+            />
           </div>
         )}
         {steps[step] === 'Questions' && (
@@ -346,9 +362,10 @@ export function ApplyWizard({ jobId }: { jobId: string }) {
                 rows={3}
                 required={question.required}
                 value={answers[question.id] ?? ''}
-                onChange={(event) =>
-                  setAnswers((current) => ({ ...current, [question.id]: event.target.value }))
-                }
+                onChange={(event) => {
+                  dirty.current = true;
+                  setAnswers((current) => ({ ...current, [question.id]: event.target.value }));
+                }}
               />
             ))}
           </div>
@@ -381,18 +398,25 @@ export function ApplyWizard({ jobId }: { jobId: string }) {
             </ul>
             {letter ? <Markdown content={letter} /> : <p className="text-muted">No cover letter. You can submit with the CV alone.</p>}
             {!cv && (
-              <Button type="button" variant="secondary" size="sm" onClick={() => setStep(1)}>
-                Attach a CV
-              </Button>
+              <div className="space-y-2">
+                <p className="text-sm text-muted">A CV is required before you can submit this application.</p>
+                <Button type="button" variant="secondary" size="sm" onClick={() => setStep(1)}>
+                  Attach a CV
+                </Button>
+              </div>
             )}
           </div>
         )}
         <div className="mt-6 flex justify-between gap-2">
-          <Button type="button" variant="ghost" disabled={step === 0} onClick={() => setStep((current) => current - 1)}>
+          <Button type="button" variant="ghost" disabled={step === 0} onClick={() => { dirty.current = true; setStep((current) => current - 1); }}>
             Back
           </Button>
           {step < reviewIndex ? (
-            <Button type="button" onClick={() => setStep((current) => current + 1)}>
+            <Button
+              type="button"
+              disabled={steps[step] === 'CV' && !cv}
+              onClick={() => { dirty.current = true; setStep((current) => current + 1); }}
+            >
               Continue
             </Button>
           ) : (

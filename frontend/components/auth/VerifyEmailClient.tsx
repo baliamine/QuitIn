@@ -14,6 +14,7 @@ export function VerifyEmailClient() {
   useEffect(() => {
     if (!token) {
       setStatus('error');
+      setError('This verification link is missing or invalid.');
       return;
     }
     let cancelled = false;
@@ -64,7 +65,7 @@ export function VerifyEmailClient() {
     <div className="space-y-6">
       <div className="rounded-2xl border border-border bg-surface p-6 text-center">
         <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-accent/15 text-2xl text-accent">
-          ✓
+          {status === 'error' ? '!' : '✓'}
         </div>
         <h1 className="text-xl font-semibold text-foreground">{title}</h1>
         {status === 'error' && error && <p className="mt-2 text-sm text-danger">{error}</p>}

@@ -9,6 +9,7 @@ import { OAuthButtons } from '@/components/auth/OAuthButtons';
 import { useAuth } from '@/hooks/useAuth';
 import { useLocale } from '@/components/i18n/LocaleProvider';
 import { ApiError } from '@/lib/api';
+import { safeRedirectPath } from '@/lib/safeRedirect';
 import { cn } from '@/lib/utils';
 
 export function LoginForm({
@@ -20,7 +21,8 @@ export function LoginForm({
   notice?: string;
   noticeTone?: 'success' | 'warning';
 }) {
-  const { login } = useAuth();
+  const { login, user, loading } = useAuth();
+  const nextPath = safeRedirectPath(redirectTo);
   const { t } = useLocale();
   const a = t.auth;
   const router = useRouter();
@@ -32,8 +34,12 @@ export function LoginForm({
   const submitLock = useRef(false);
 
   useEffect(() => {
-    router.prefetch(redirectTo || '/feed');
-  }, [router, redirectTo]);
+    router.prefetch(nextPath);
+  }, [router, nextPath]);
+
+  useEffect(() => {
+    if (!loading && user) router.replace(nextPath);
+  }, [loading, user, router, nextPath]);
 
   function validate() {
     const next: Record<string, string> = {};
@@ -51,8 +57,8 @@ export function LoginForm({
     submitLock.current = true;
     setSubmitting(true);
     try {
-      await login(form);
-      router.push(redirectTo || '/feed');
+      await login({ ...form, email: form.email.trim() });
+      router.push(nextPath);
     } catch (err) {
       setFormError(err instanceof ApiError ? err.message : 'Could not log you in');
     } finally {

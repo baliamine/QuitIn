@@ -78,10 +78,6 @@ export function ForgotPasswordForm() {
           {error}
         </div>
       )}
-      <p className="text-sm text-muted">
-        Enter the email address you use on QUITIN and we will send you a link to choose a new
-        password.
-      </p>
       <Input
         label="Email"
         type="email"
@@ -94,12 +90,6 @@ export function ForgotPasswordForm() {
       <Button type="submit" className="w-full" size="lg" loading={submitting}>
         Send reset link
       </Button>
-      <p className="text-center text-sm text-subtle">
-        Remembered it?{' '}
-        <Link href="/login" className="font-medium text-accent hover:underline">
-          Log in
-        </Link>
-      </p>
     </form>
   );
 }

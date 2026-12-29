@@ -91,19 +91,19 @@ export function DashboardStrip({ initial }: { initial?: HomeDashboard | null }) 
             <p className="mt-1 text-sm text-muted">No applications yet. Browse open roles when you are ready.</p>
           )}
         </div>
-        <Link href={data.primaryAction.href} className={buttonClasses('primary', 'sm')}>
+        <Link href={data.primaryAction.href} className={buttonClasses('primary', 'sm', 'shrink-0 whitespace-nowrap')}>
           {data.primaryAction.label}
         </Link>
       </div>
-      <dl className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
+      <dl className="mt-4 grid grid-cols-2 gap-2 lg:grid-cols-4 lg:gap-3">
         {metrics.map((metric) => (
           <div key={metric.label} className="rounded-xl bg-elevated px-3 py-2">
-            <dt className="truncate text-[11px] font-medium text-subtle">{metric.label}</dt>
+            <dt className="text-[11px] font-medium leading-tight text-subtle">{metric.label}</dt>
             <dd className="mt-0.5 text-xl font-semibold tabular-nums text-foreground">{metric.value}</dd>
           </div>
         ))}
         <div className="rounded-xl bg-elevated px-3 py-2">
-          <dt className="truncate text-[11px] font-medium text-subtle">Profile</dt>
+          <dt className="text-[11px] font-medium leading-tight text-subtle">Profile</dt>
           <dd className="mt-0.5 text-xl font-semibold tabular-nums text-foreground">{data.profileCompletion ?? 0}%</dd>
         </div>
       </dl>
